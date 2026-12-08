@@ -54,6 +54,10 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .cmode{display:flex;justify-content:center;gap:8px;padding:8px}
 .cmode button{border:0;border-radius:16px;padding:6px 16px;background:rgba(255,255,255,.2);color:#fff;font-size:14px}
 .cmode button.on{background:#ffcc00;color:#000;font-weight:600}
+.zrow{display:flex;justify-content:center;gap:6px;padding:4px 8px 0}
+.zrow button{border:0;border-radius:14px;min-width:46px;padding:6px 8px;background:rgba(255,255,255,.2);color:#fff;font-size:14px}
+.zrow button.on{background:#ffcc00;color:#000;font-weight:700}
+.zrow button:disabled{opacity:.35}
 .gbtn{width:64px;border:0;background:none;color:#fff;font-size:15px;padding:8px 0}
 .shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:#fff;padding:0;transition:all .15s}
 .shutter.recording{background:var(--red);border-radius:14px;width:56px;height:56px}
@@ -92,6 +96,13 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <video id="camPrev" autoplay muted playsinline></video>
     <div id="count"></div>
     <div id="camMsg" class="camMsg" hidden></div>
+  </div>
+  <div class="zrow">
+    <button data-z="0.5">0.5×</button>
+    <button data-z="1" class="on">1×</button>
+    <button data-z="2">2×</button>
+    <button data-z="4">4×</button>
+    <button data-z="8">8×</button>
   </div>
   <div class="cmode">
     <button data-cm="photo" class="on">拍照</button>
@@ -384,6 +395,7 @@ document.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>{
   camMode=b.dataset.cm;
   document.querySelectorAll('[data-cm]').forEach(x=>x.classList.toggle('on',x===b));
 });
+document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>setZoom(parseFloat(b.dataset.z)));
 document.getElementById('shutter').onclick=()=>{
   if(camMode==='photo')takePhoto();
   else toggleRecord();
@@ -392,6 +404,7 @@ document.getElementById('shutter').onclick=()=>{
 async function showCamera(){
   state={screen:'camera'};
   selecting=false; selected=new Set();
+  camZoom=1;
   document.getElementById('bar').hidden=true;
   document.getElementById('act').hidden=true;
   document.getElementById('back').hidden=true;
@@ -406,21 +419,81 @@ function hideCamera(){
   stopCamera();
   document.getElementById('camScreen').hidden=true;
 }
-async function startCamera(){
+let recLoop=null;
+const ZOOMS=[0.5,1,2,4,8];
+let camZoom=1, camKind='main', ultraId=null, mainId=null;
+async function findCameras(){
+  try{
+    const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const ultra=cams.find(d=>/ultra|超廣/i.test(d.label));
+    const main=cams.find(d=>/back|後/i.test(d.label)&&!/ultra|超廣|tele|長焦/i.test(d.label));
+    ultraId=ultra?ultra.deviceId:null;
+    mainId=main?main.deviceId:null;
+  }catch(e){ultraId=null;mainId=null;}
+}
+function applyZoom(){
+  const v=document.getElementById('camPrev');
+  v.style.transform=`scale(${camZoom>1?camZoom:1})`;
+}
+function updateZoomBtns(){
+  document.querySelectorAll('[data-z]').forEach(b=>{
+    const z=parseFloat(b.dataset.z);
+    b.classList.toggle('on',z===camZoom);
+    b.disabled=(z===0.5&&!ultraId);
+  });
+}
+/* 目前畫面可見的範圍（對應 object-fit: cover 與數位放大），拍照與錄影共用 */
+function visibleRect(v){
+  const vw=v.videoWidth, vh=v.videoHeight, ew=v.clientWidth, eh=v.clientHeight;
+  const k=Math.max(ew/vw,eh/vh);
+  const z=camZoom>1?camZoom:1;
+  const sw=ew/k/z, sh=eh/k/z;
+  return {sx:(vw-sw)/2, sy:(vh-sh)/2, sw, sh};
+}
+function grabFrame(){
+  const v=document.getElementById('camPrev');
+  const r=visibleRect(v);
+  const cv=document.createElement('canvas');
+  cv.width=Math.round(r.sw); cv.height=Math.round(r.sh);
+  cv.getContext('2d').drawImage(v,r.sx,r.sy,r.sw,r.sh,0,0,cv.width,cv.height);
+  return cv;
+}
+async function setZoom(z){
+  if(camRec&&camRec.state!=='inactive')return;
+  if(z===0.5){
+    if(!ultraId){toast('找不到超廣角鏡頭，無法使用 0.5×');return;}
+    if(camKind!=='ultra')await startCamera(ultraId,'ultra');
+  } else if(camKind!=='main'){
+    await startCamera(mainId,'main');
+  }
+  camZoom=z;
+  applyZoom(); updateZoomBtns();
+}
+async function startCamera(deviceId,kind){
   stopCamera();
   const msg=document.getElementById('camMsg');
   msg.hidden=true;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-    msg.textContent='此瀏覽器不支援相機，請用「匯入」功能';msg.hidden=false;return;
+    msg.textContent='此瀏覽器不支援相機，請用「相簿 → 匯入」';msg.hidden=false;return;
   }
+  const res={width:{ideal:1920},height:{ideal:1080}};
+  const tryGet=c=>navigator.mediaDevices.getUserMedia({video:c,audio:false});
   try{
-    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    camStream=await tryGet(deviceId?{...res,deviceId:{exact:deviceId}}:{...res,facingMode:{ideal:'environment'}});
+    camKind=kind||'main';
   }catch(err){
-    msg.textContent='無法開啟相機（'+err.name+'）。請到設定允許 Safari 使用相機，或改用「相簿 → 匯入」。';
-    msg.hidden=false;return;
+    try{
+      camStream=await tryGet({...res,facingMode:{ideal:'environment'}});
+      camKind='main';
+    }catch(err2){
+      msg.textContent='無法開啟相機（'+err2.name+'）。請到設定允許 Safari 使用相機，或改用「相簿 → 匯入」。';
+      msg.hidden=false;return;
+    }
   }
   const v=document.getElementById('camPrev');
   v.srcObject=camStream; v.play().catch(()=>{});
+  await findCameras();
+  applyZoom(); updateZoomBtns();
 }
 function stopCamera(){
   if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;}
@@ -431,9 +504,7 @@ async function takePhoto(){
   const loc=currentLoc(); if(!loc)return;
   const v=document.getElementById('camPrev');
   if(!v.videoWidth){toast('相機尚未就緒');return;}
-  const cv=document.createElement('canvas');
-  cv.width=v.videoWidth; cv.height=v.videoHeight;
-  cv.getContext('2d').drawImage(v,0,0,cv.width,cv.height);
+  const cv=grabFrame();
   const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.92));
   if(!blob){toast('拍照失敗');return;}
   await putMedia({id:uid(),key:keyOf(loc.pid,loc.phase),projectId:loc.pid,phase:loc.phase,type:'photo',mime:'image/jpeg',blob,created:Date.now()});
@@ -455,10 +526,24 @@ function startRecord(){
   if(!window.MediaRecorder){toast('此瀏覽器不支援錄影');return;}
   const mime=pickMime();
   camChunks=[];
-  camRec=new MediaRecorder(camStream,mime?{mimeType:mime}:undefined);
+  let recStream=camStream;
+  recLoop=null;
+  if(camZoom>1){
+    /* 數位放大時，把裁切後的畫面畫到畫布上再錄，才會錄到放大的畫面 */
+    const v=document.getElementById('camPrev');
+    const r=visibleRect(v);
+    const cv=document.createElement('canvas');
+    cv.width=Math.round(r.sw); cv.height=Math.round(r.sh);
+    const cx=cv.getContext('2d');
+    const loop=()=>{cx.drawImage(v,r.sx,r.sy,r.sw,r.sh,0,0,cv.width,cv.height);recLoop=requestAnimationFrame(loop);};
+    loop();
+    recStream=cv.captureStream(30);
+  }
+  camRec=new MediaRecorder(recStream,mime?{mimeType:mime}:undefined);
   camRec.ondataavailable=e=>{if(e.data&&e.data.size)camChunks.push(e.data);};
   camRec.onstop=async()=>{
     clearInterval(camTimer);
+    if(recLoop)cancelAnimationFrame(recLoop);
     document.getElementById('count').textContent='';
     document.getElementById('shutter').classList.remove('recording');
     const type=camRec.mimeType||mime||'video/mp4';
