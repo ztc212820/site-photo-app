@@ -92,6 +92,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div class="camtip">選好上方的專案與工程，再按下方按鈕。<br>會開啟 iPhone 系統相機，拍完自動存進這個工程。</div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
+    <div style="font-size:11px;color:#666">版本 v3 · 2026-12-08</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -176,9 +177,18 @@ function goBackInApp(){
   const p=parentOf(state);
   if(p.screen==='camera')showCamera(); else go(p,true);
 }
-document.getElementById('back').onclick=()=>history.back();
+document.getElementById('back').onclick=()=>{
+  if(selecting){selecting=false;selected=new Set();render();return;}
+  history.back();
+};
 window.addEventListener('popstate',()=>{
   if(state.screen==='camera')return;
+  /* 選取模式中往右滑：只取消選取，留在同一頁，不回上一頁 */
+  if(selecting){
+    history.pushState({app:true},'');
+    selecting=false; selected=new Set(); render();
+    return;
+  }
   goBackInApp();
 });
 
@@ -261,7 +271,7 @@ async function renderPhase(v){
 
   let html='';
   if(selecting){
-    html+=`<div class="seg"><button data-m="multi" class="${shareMode==='multi'?'on':''}">多張一次傳</button><button data-m="single" class="${shareMode==='single'?'on':''}">單張逐一傳</button></div>`;
+    html+=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><div class="seg" style="flex:1;margin:0"><button data-m="multi" class="${shareMode==='multi'?'on':''}">多張一次傳</button><button data-m="single" class="${shareMode==='single'?'on':''}">單張逐一傳</button></div><button id="topAll" class="btn" style="flex:0 0 auto;padding:8px 14px">全選</button></div>`;
   }
   if(!items.length){
     html+='<div class="empty">這個工程還沒有照片或影片。<br>用下方按鈕匯入，或到拍照畫面拍攝。</div>';
@@ -286,6 +296,8 @@ async function renderPhase(v){
   v.innerHTML=html;
 
   v.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{shareMode=b.dataset.m;render();});
+  const ta=v.querySelector('#topAll');
+  if(ta)ta.onclick=()=>{items.forEach(m=>selected.add(m.id));render();};
   v.querySelectorAll('.cell').forEach(c=>c.onclick=()=>{
     const m=items.find(x=>x.id===c.dataset.id);
     if(!m)return;
