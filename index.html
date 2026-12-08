@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="工地紀錄">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2f2f7">
+<title>工地紀錄</title>
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--blue:#007aff;--red:#ff3b30;--line:#e5e5ea;--txt:#1c1c1e;--sub:#8e8e93}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--txt);-webkit-tap-highlight-color:transparent}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:rgba(255,255,255,.95);border-bottom:1px solid var(--line)}
+header h1{flex:1;margin:0;font-size:17px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{border:0;background:none;color:var(--blue);font-size:16px;padding:6px 8px;min-width:56px}
+main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
+.list{background:var(--card);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);font-size:16px;gap:8px}
+.row:last-child{border-bottom:0}
+.row .sub{color:var(--sub);font-size:14px;margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.cell{position:relative;aspect-ratio:1;background:#000;overflow:hidden}
+.cell img,.cell video{width:100%;height:100%;object-fit:cover;display:block}
+.cell .badge{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:2px 5px;border-radius:4px}
+.cell .tick{position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.25);color:#fff;text-align:center;line-height:20px;font-size:14px}
+.cell.sel .tick{background:var(--blue);border-color:var(--blue)}
+.cell.sel img,.cell.sel video{opacity:.75}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:rgba(255,255,255,.96);border-top:1px solid var(--line)}
+.btn{flex:1;border:0;border-radius:10px;padding:12px;font-size:16px;background:var(--blue);color:#fff}
+.btn.gray{background:#e5e5ea;color:var(--txt)}
+.btn:disabled{opacity:.4}
+.empty{text-align:center;color:var(--sub);padding:40px 16px;line-height:1.7}
+.seg{display:flex;background:#e5e5ea;border-radius:9px;padding:2px;margin:0 0 10px}
+.seg button{flex:1;border:0;background:none;padding:8px;border-radius:7px;font-size:14px}
+.seg button.on{background:#fff;font-weight:600}
+.sheet{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;z-index:20}
+.sheet .wrap{position:relative;flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
+.sheet video.live{width:100%;height:100%;object-fit:cover}
+.sheet .ctrl{display:flex;justify-content:space-around;align-items:center;padding:14px calc(env(safe-area-inset-bottom) + 14px)}
+#count{position:absolute;top:calc(env(safe-area-inset-top) + 16px);left:0;right:0;text-align:center;font-size:24px;font-weight:700;text-shadow:0 1px 3px #000}
+.rec{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:var(--red);color:#fff;font-size:22px}
+.rec.on{border-radius:12px;width:56px;height:56px}
+.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:30;max-width:86%;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <button id="back" hidden>‹ 返回</button>
+  <h1 id="title">工地紀錄</h1>
+  <button id="act" hidden></button>
+</header>
+<main id="view"></main>
+<div id="bar" class="bar" hidden></div>
+<input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
+<div id="cam" class="sheet" hidden>
+  <div class="wrap">
+    <video id="prev" class="live" autoplay muted playsinline></video>
+    <div id="count"></div>
+  </div>
+  <div class="ctrl">
+    <button class="btn gray" id="camCancel" style="flex:0 0 auto;padding:12px 16px">取消</button>
+    <button class="rec" id="recBtn">●</button>
+    <span style="width:70px"></span>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+const MAX_SEC = 8;
+const DEFAULT_PHASES = ['水電','泥作','木作','油漆','清潔','驗收'];
+let DB = null;
+let state = { screen: 'projects' };
+let selecting = false;
+let selected = new Set();
+let shareMode = 'multi';
+let urls = [];
+let stream = null, rec = null, chunks = [], timer = null, discard = false;
+
+/* ---------- 小工具 ---------- */
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+function setTitle(t){document.getElementById('title').textContent=t;}
+function toast(msg,ms=2200){const t=document.getElementById('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,ms);}
+function revokeUrls(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];}
+function mkUrl(blob){const u=URL.createObjectURL(blob);urls.push(u);return u;}
+
+/* ---------- IndexedDB（資料只存在這台手機的 Safari 網站空間） ---------- */
+function openDB(){
+  return new Promise((res,rej)=>{
+    const r=indexedDB.open('site-media',1);
+    r.onupgradeneeded=()=>{
+      const db=r.result;
+      db.createObjectStore('projects',{keyPath:'id'});
+      const m=db.createObjectStore('media',{keyPath:'id'});
+      m.createIndex('byKey','key');
+    };
+    r.onsuccess=()=>res(r.result);
+    r.onerror=()=>rej(r.error);
+  });
+}
+function dbRun(store,mode,fn){
+  return new Promise((res,rej)=>{
+    const t=DB.transaction(store,mode);
+    const req=fn(t.objectStore(store));
+    t.oncomplete=()=>res(req?req.result:undefined);
+    t.onerror=()=>rej(t.error);
+    t.onabort=()=>rej(t.error);
+  });
+}
+const keyOf=(pid,phase)=>pid+'|'+phase;
+async function getProjects(){const p=await dbRun('projects','readonly',s=>s.getAll());return (p||[]).sort((a,b)=>a.created-b.created);}
+async function getProject(id){return dbRun('projects','readonly',s=>s.get(id));}
+async function saveProject(p){return dbRun('projects','readwrite',s=>s.put(p));}
+async function getMedia(key){return dbRun('media','readonly',s=>s.index('byKey').getAll(key));}
+async function countMedia(key){return dbRun('media','readonly',s=>s.index('byKey').count(key));}
+async function putMedia(m){return dbRun('media','readwrite',s=>s.put(m));}
+async function delMedia(id){return dbRun('media','readwrite',s=>s.delete(id));}
+
+/* ---------- 路由 ---------- */
+function go(s){state=s;selecting=false;selected=new Set();render();}
+document.getElementById('back').onclick=()=>{
+  if(state.screen==='phase') go({screen:'project',id:state.pid});
+  else go({screen:'projects'});
+};
+
+async function render(){
+  revokeUrls();
+  const v=document.getElementById('view');
+  const act=document.getElementById('act');
+  const bar=document.getElementById('bar');
+  bar.hidden=true; act.hidden=true;
+  document.getElementById('back').hidden = state.screen==='projects';
+  if(state.screen==='projects') return renderProjects(v);
+  if(state.screen==='project') return renderProject(v);
+  if(state.screen==='phase') return renderPhase(v);
+}
+
+/* ---------- 專案列表 ---------- */
+async function renderProjects(v){
+  setTitle('工地紀錄');
+  const act=document.getElementById('act');
+  act.hidden=false; act.textContent='+ 新專案';
+  act.onclick=async()=>{
+    const name=prompt('專案名稱（例如：○○路住宅）');
+    if(!name||!name.trim())return;
+    const p={id:uid(),name:name.trim(),phases:[...DEFAULT_PHASES],created:Date.now()};
+    await saveProject(p);
+    go({screen:'project',id:p.id});
+  };
+  const list=await getProjects();
+  if(!list.length){v.innerHTML='<div class="empty">還沒有專案。<br>按右上角「+ 新專案」開始。</div>';return;}
+  let html='<div class="list">';
+  for(const p of list){
+    html+=`<div class="row" data-id="${esc(p.id)}">${esc(p.name)}<span class="sub">${p.phases.length} 個工程</span><span style="color:#c7c7cc">›</span></div>`;
+  }
+  v.innerHTML=html+'</div>';
+  v.querySelectorAll('.row').forEach(r=>r.onclick=()=>go({screen:'project',id:r.dataset.id}));
+}
+
+/* ---------- 專案內的工程列表 ---------- */
+async function renderProject(v){
+  const p=await getProject(state.id);
+  if(!p){go({screen:'projects'});return;}
+  setTitle(p.name);
+  const act=document.getElementById('act');
+  act.hidden=false; act.textContent='+ 工程';
+  act.onclick=async()=>{
+    const n=prompt('新增工程名稱（例如：電路、天花）');
+    if(!n||!n.trim())return;
+    if(p.phases.includes(n.trim())){toast('已有這個工程');return;}
+    p.phases.push(n.trim());
+    await saveProject(p);
+    render();
+  };
+  let html='<div class="list">';
+  for(const ph of p.phases){
+    const c=await countMedia(keyOf(p.id,ph));
+    html+=`<div class="row" data-ph="${esc(ph)}">${esc(ph)}<span class="sub">${c} 項</span><span style="color:#c7c7cc">›</span></div>`;
+  }
+  v.innerHTML=html+'</div>';
+  v.querySelectorAll('.row').forEach(r=>r.onclick=()=>go({screen:'phase',pid:p.id,phase:r.dataset.ph}));
+}
+
+/* ---------- 工程內的照片與影片 ---------- */
+async function renderPhase(v){
+  const {pid,phase}=state;
+  const key=keyOf(pid,phase);
+  const p=await getProject(pid);
+  setTitle(`${p?p.name:''} · ${phase}`);
+  const items=(await getMedia(key)).sort((a,b)=>a.created-b.created);
+
+  const act=document.getElementById('act');
+  act.hidden=false; act.textContent=selecting?'取消':'選取';
+  act.onclick=()=>{selecting=!selecting;selected=new Set();render();};
+
+  let html='';
+  if(selecting){
+    html+=`<div class="seg"><button data-m="multi" class="${shareMode==='multi'?'on':''}">多張一次傳</button><button data-m="single" class="${shareMode==='single'?'on':''}">單張逐一傳</button></div>`;
+  }
+  if(!items.length){
+    html+='<div class="empty">這個工程還沒有照片或影片。<br>用下方按鈕拍照或錄影。</div>';
+  } else {
+    html+='<div class="grid">';
+    for(const m of items){
+      const sel=selected.has(m.id);
+      const u=mkUrl(m.blob);
+      const media=m.type==='photo'
+        ? `<img src="${u}" alt="">`
+        : `<video src="${u}" muted playsinline preload="metadata"></video><span class="badge">▶ ${MAX_SEC}s</span>`;
+      html+=`<div class="cell ${sel?'sel':''}" data-id="${esc(m.id)}">${media}${selecting?`<span class="tick">${sel?'✓':''}</span>`:''}</div>`;
+    }
+    html+='</div>';
+  }
+  v.innerHTML=html;
+
+  v.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{shareMode=b.dataset.m;render();});
+  v.querySelectorAll('.cell').forEach(c=>c.onclick=()=>{
+    const m=items.find(x=>x.id===c.dataset.id);
+    if(!m)return;
+    if(selecting){
+      if(selected.has(m.id))selected.delete(m.id);else selected.add(m.id);
+      render();
+    } else preview(m);
+  });
+
+  const bar=document.getElementById('bar');
+  bar.hidden=false;
+  if(selecting){
+    bar.innerHTML=`<button class="btn gray" id="bAll">全選</button><button class="btn gray" id="bDel" ${selected.size?'':'disabled'}>刪除</button><button class="btn" id="bShare" ${selected.size?'':'disabled'}>傳送 ${selected.size} 項</button>`;
+    document.getElementById('bAll').onclick=()=>{items.forEach(m=>selected.add(m.id));render();};
+    document.getElementById('bDel').onclick=async()=>{
+      if(!confirm(`刪除 ${selected.size} 項？刪除後無法復原`))return;
+      for(const id of selected) await delMedia(id);
+      toast('已刪除');
+      selecting=false; selected=new Set(); render();
+    };
+    document.getElementById('bShare').onclick=()=>shareSelected(items.filter(m=>selected.has(m.id)));
+  } else {
+    bar.innerHTML=`<button class="btn gray" id="bVid">🎬 錄 ${MAX_SEC} 秒</button><button class="btn" id="bPhoto">📷 拍照</button>`;
+    document.getElementById('bPhoto').onclick=()=>document.getElementById('photoIn').click();
+    document.getElementById('bVid').onclick=()=>openCam();
+  }
+}
+
+/* ---------- 拍照（系統相機，每張存入目前工程） ---------- */
+document.getElementById('photoIn').onchange=async e=>{
+  const f=e.target.files[0];
+  e.target.value='';
+  if(!f||state.screen!=='phase')return;
+  await putMedia({id:uid(),key:keyOf(state.pid,state.phase),projectId:state.pid,phase:state.phase,type:'photo',mime:f.type||'image/jpeg',blob:f,created:Date.now()});
+  toast('已存入：'+state.phase);
+  render();
+};
+
+/* ---------- 錄影（固定 8 秒，自動停止） ---------- */
+function pickMime(){
+  for(const t of ['video/mp4','video/webm;codecs=vp9','video/webm']){
+    if(window.MediaRecorder&&MediaRecorder.isTypeSupported(t))return t;
+  }
+  return '';
+}
+async function openCam(){
+  if(!navigator.mediaDevices||!window.MediaRecorder){toast('此瀏覽器不支援錄影，請改用拍照');return;}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  }catch(err){
+    toast('無法開啟相機：'+err.name);
+    return;
+  }
+  const prev=document.getElementById('prev');
+  prev.srcObject=stream; prev.play().catch(()=>{});
+  document.getElementById('cam').hidden=false;
+  document.getElementById('count').textContent='';
+  const btn=document.getElementById('recBtn');
+  btn.classList.remove('on'); btn.textContent='●';
+  btn.onclick=beginRecord;
+  document.getElementById('camCancel').onclick=cancelCam;
+}
+function beginRecord(){
+  const mime=pickMime();
+  chunks=[]; discard=false;
+  rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  rec.onstop=async()=>{
+    if(discard){closeCam();return;}
+    const type=rec.mimeType||mime||'video/mp4';
+    const blob=new Blob(chunks,{type});
+    const key=keyOf(state.pid,state.phase), pid=state.pid, ph=state.phase;
+    closeCam();
+    if(blob.size){
+      await putMedia({id:uid(),key,projectId:pid,phase:ph,type:'video',mime:type,blob,created:Date.now()});
+      toast('影片已存入：'+ph);
+      render();
+    } else toast('錄影失敗，請再試一次');
+  };
+  rec.start();
+  const btn=document.getElementById('recBtn');
+  btn.classList.add('on'); btn.textContent=''; btn.onclick=null;
+  let left=MAX_SEC;
+  const cnt=document.getElementById('count');
+  cnt.textContent=left;
+  timer=setInterval(()=>{
+    left--;
+    cnt.textContent=left>0?left:'';
+    if(left<=0){clearInterval(timer);if(rec&&rec.state!=='inactive')rec.stop();}
+  },1000);
+}
+function cancelCam(){
+  if(rec&&rec.state!=='inactive'){discard=true;clearInterval(timer);rec.stop();}
+  else closeCam();
+}
+function closeCam(){
+  clearInterval(timer);
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  document.getElementById('prev').srcObject=null;
+  document.getElementById('cam').hidden=true;
+  rec=null;
+}
+
+/* ---------- 預覽 ---------- */
+function preview(m){
+  const o=document.createElement('div');
+  o.className='sheet';
+  const u=URL.createObjectURL(m.blob);
+  o.innerHTML=`<div class="wrap">${m.type==='photo'
+    ? `<img src="${u}" style="max-width:100%;max-height:100%;object-fit:contain">`
+    : `<video src="${u}" controls playsinline autoplay style="max-width:100%;max-height:100%"></video>`}</div>
+    <div class="ctrl"><button class="btn gray" style="flex:0 0 auto">關閉</button></div>`;
+  o.querySelector('button').onclick=()=>{URL.revokeObjectURL(u);o.remove();};
+  document.body.appendChild(o);
+}
+
+/* ---------- 分享 ---------- */
+function toFile(m){
+  const ext=m.type==='photo'?'jpg':(m.mime.includes('webm')?'webm':'mp4');
+  return new File([m.blob],`${m.phase}_${m.id}.${ext}`,{type:m.mime});
+}
+async function shareFiles(files,title){
+  if(!navigator.share){toast('此瀏覽器不支援分享，請用 Safari 開啟');return;}
+  if(navigator.canShare&&!navigator.canShare({files})){
+    toast('這些檔案無法一次分享，請改用「單張逐一傳」');
+    return;
+  }
+  try{
+    await navigator.share({files,title:title||''});
+  }catch(e){
+    if(e.name!=='AbortError')toast('分享失敗：'+e.name);
+  }
+}
+function shareSelected(items){
+  if(!items.length)return;
+  if(shareMode==='multi'){
+    shareFiles(items.map(toFile),`${items.length} 項`);
+  } else {
+    showSingleSheet(items);
+  }
+}
+function showSingleSheet(items){
+  const o=document.createElement('div');
+  o.className='sheet';
+  o.style.cssText='background:#f2f2f7;color:#1c1c1e;overflow:auto;padding:14px;';
+  o.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <b style="font-size:18px">單張逐一傳送（${items.length}）</b>
+      <button id="xClose" style="border:0;background:none;color:#007aff;font-size:16px">關閉</button></div>
+    <p style="color:#8e8e93;font-size:14px;line-height:1.6">每按一次會開啟分享表單，選好 LINE 聊天室送出後，回到這裡按下一張。</p>`;
+  items.forEach((m,i)=>{
+    const b=document.createElement('button');
+    b.className='btn';
+    b.style.cssText='display:block;width:100%;margin:8px 0;';
+    b.textContent=`傳送第 ${i+1} 張（${m.type==='photo'?'照片':'影片'}）`;
+    b.onclick=()=>shareFiles([toFile(m)],'');
+    o.appendChild(b);
+  });
+  document.body.appendChild(o);
+  o.querySelector('#xClose').onclick=()=>o.remove();
+}
+
+/* ---------- 啟動 ---------- */
+(async function init(){
+  try{
+    DB=await openDB();
+  }catch(e){
+    document.getElementById('view').innerHTML='<div class="empty">無法開啟本機儲存。請確認 Safari 沒有封鎖網站資料。</div>';
+    return;
+  }
+  render();
+})();
+</script>
+</body>
+</html>
