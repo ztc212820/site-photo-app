@@ -313,12 +313,23 @@ document.getElementById('importIn').onchange=async e=>{
   toast(`已匯入 ${r.added} 項${r.skipped?`，略過 ${r.skipped} 項已匯入過的`:''}`,3000);
   render();
 };
-/* 同一張照片（檔名、大小、時間都相同）只存一次，已存過的會略過 */
+/* 指紋：檔案大小 + 前 256KB 內容的 SHA-256（不靠檔名與修改時間，因為 iOS 選取時可能會改變這些值） */
+async function fingerprint(f){
+  const size=f.size;
+  try{
+    const head=await f.slice(0,262144).arrayBuffer();
+    const d=await crypto.subtle.digest('SHA-256',head);
+    return size+'|'+[...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  }catch(e){
+    return size+'|'+f.name;
+  }
+}
+/* 同一張照片只存一次，已存過的會略過 */
 async function saveMediaFiles(files,pid,phase,useFileDate){
   let added=0, skipped=0;
   const seen=new Set();
   for(const f of files){
-    const fp=`${f.name}|${f.size}|${f.lastModified}`;
+    const fp=await fingerprint(f);
     const exists=seen.has(fp)||(await dbRun('media','readonly',s=>s.index('byFp').count(fp)))>0;
     if(exists){skipped++;continue;}
     seen.add(fp);
