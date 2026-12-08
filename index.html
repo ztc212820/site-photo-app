@@ -49,6 +49,8 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .ctop .icon{flex:0 0 auto;border:0;border-radius:8px;background:#2c2c2e;color:#fff;font-size:18px;padding:8px 10px}
 .camwrap{position:relative;flex:1;min-height:0;overflow:hidden;background:#000}
 #camPrev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.camwrap{touch-action:none}
+#zlab{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:15px;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none}
 #count{position:absolute;top:14px;left:0;right:0;text-align:center;font-size:26px;font-weight:700;text-shadow:0 1px 3px #000}
 .camMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#aaa;line-height:1.7}
 .cmode{display:flex;justify-content:center;gap:8px;padding:8px}
@@ -96,13 +98,11 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <video id="camPrev" autoplay muted playsinline></video>
     <div id="count"></div>
     <div id="camMsg" class="camMsg" hidden></div>
+    <div id="zlab"></div>
   </div>
   <div class="zrow">
     <button data-z="0.5">0.5×</button>
     <button data-z="1" class="on">1×</button>
-    <button data-z="2">2×</button>
-    <button data-z="4">4×</button>
-    <button data-z="8">8×</button>
   </div>
   <div class="cmode">
     <button data-cm="photo" class="on">拍照</button>
@@ -401,6 +401,27 @@ document.getElementById('shutter').onclick=()=>{
   else toggleRecord();
 };
 
+/* 手指捏合放大／縮小（1× 到 8×，數位放大） */
+const ptrs=new Map(); let pinch0=null;
+const wrapEl=document.querySelector('.camwrap');
+wrapEl.addEventListener('pointerdown',e=>{
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:camZoom};}
+});
+wrapEl.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size!==2||!pinch0)return;
+  if(camKind!=='main'||(camRec&&camRec.state!=='inactive'))return;
+  const [a,b]=[...ptrs.values()];
+  const d=Math.hypot(a.x-b.x,a.y-b.y);
+  camZoom=Math.min(8,Math.max(1,pinch0.z*d/pinch0.d));
+  applyZoom(); updateZoomBtns();
+});
+const endPtr=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch0=null;};
+wrapEl.addEventListener('pointerup',endPtr);
+wrapEl.addEventListener('pointercancel',endPtr);
+
 async function showCamera(){
   state={screen:'camera'};
   selecting=false; selected=new Set();
@@ -421,19 +442,21 @@ function hideCamera(){
 }
 let recLoop=null;
 const ZOOMS=[0.5,1,2,4,8];
-let camZoom=1, camKind='main', ultraId=null, mainId=null;
+let camZoom=1, camKind='main', ultraId=null, mainId=null, ultraBad=false;
 async function findCameras(){
   try{
     const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
     const ultra=cams.find(d=>/ultra|超廣/i.test(d.label));
     const main=cams.find(d=>/back|後/i.test(d.label)&&!/ultra|超廣|tele|長焦/i.test(d.label));
-    ultraId=ultra?ultra.deviceId:null;
+    ultraId=(ultra&&!ultraBad)?ultra.deviceId:null;
     mainId=main?main.deviceId:null;
   }catch(e){ultraId=null;mainId=null;}
 }
 function applyZoom(){
   const v=document.getElementById('camPrev');
   v.style.transform=`scale(${camZoom>1?camZoom:1})`;
+  const zl=document.getElementById('zlab');
+  zl.textContent=camKind==='ultra'?'0.5×':(camZoom>1.05?camZoom.toFixed(1)+'×':'');
 }
 function updateZoomBtns(){
   document.querySelectorAll('[data-z]').forEach(b=>{
@@ -462,7 +485,10 @@ async function setZoom(z){
   if(camRec&&camRec.state!=='inactive')return;
   if(z===0.5){
     if(!ultraId){toast('找不到超廣角鏡頭，無法使用 0.5×');return;}
-    if(camKind!=='ultra')await startCamera(ultraId,'ultra');
+    if(camKind!=='ultra'){
+      await startCamera(ultraId,'ultra');
+      if(camKind!=='ultra'){camZoom=1;applyZoom();updateZoomBtns();return;}
+    }
   } else if(camKind!=='main'){
     await startCamera(mainId,'main');
   }
@@ -478,10 +504,25 @@ async function startCamera(deviceId,kind){
   }
   const res={width:{ideal:1920},height:{ideal:1080}};
   const tryGet=c=>navigator.mediaDevices.getUserMedia({video:c,audio:false});
-  try{
-    camStream=await tryGet(deviceId?{...res,deviceId:{exact:deviceId}}:{...res,facingMode:{ideal:'environment'}});
-    camKind=kind||'main';
-  }catch(err){
+  let ok=false;
+  if(deviceId){
+    try{
+      const s=await tryGet({...res,deviceId:{exact:deviceId}});
+      const tk=s.getVideoTracks()[0];
+      const lab=tk?tk.label:'';
+      const fm=(tk&&tk.getSettings)?tk.getSettings().facingMode:'';
+      if(kind==='ultra'&&(/front|前/i.test(lab)||fm==='user')){
+        s.getTracks().forEach(t=>t.stop());
+        ultraBad=true; ultraId=null;
+        toast('這台手機無法切換到超廣角，已改用主鏡頭');
+      } else {
+        camStream=s; camKind=kind||'main'; ok=true;
+      }
+    }catch(e){
+      if(kind==='ultra'){ultraBad=true;ultraId=null;toast('這台手機無法切換到超廣角，已改用主鏡頭');}
+    }
+  }
+  if(!ok){
     try{
       camStream=await tryGet({...res,facingMode:{ideal:'environment'}});
       camKind='main';
