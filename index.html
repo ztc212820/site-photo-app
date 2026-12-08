@@ -160,16 +160,27 @@ async function putMedia(m){return dbRun('media','readwrite',s=>s.put(m));}
 async function delMedia(id){return dbRun('media','readwrite',s=>s.delete(id));}
 
 /* ---------- 路由 ---------- */
-function go(s){
+/* 每進入一層頁面就推一筆瀏覽歷史，讓 iPhone 從左邊往右滑的返回手勢回到 App 上一層，而不是離開網頁 */
+function go(s,noPush){
   if(s.screen==='camera'){showCamera();return;}
+  if(!noPush)history.pushState({app:true},'');
   document.getElementById('camScreen').hidden=true;
   state=s; selecting=false; selected=new Set(); render();
 }
-document.getElementById('back').onclick=()=>{
-  if(state.screen==='phase') go({screen:'project',id:state.pid});
-  else if(state.screen==='project') go({screen:'projects'});
-  else go({screen:'camera'});
-};
+function parentOf(s){
+  if(s.screen==='phase')return {screen:'project',id:s.pid};
+  if(s.screen==='project')return {screen:'projects'};
+  return {screen:'camera'};
+}
+function goBackInApp(){
+  const p=parentOf(state);
+  if(p.screen==='camera')showCamera(); else go(p,true);
+}
+document.getElementById('back').onclick=()=>history.back();
+window.addEventListener('popstate',()=>{
+  if(state.screen==='camera')return;
+  goBackInApp();
+});
 
 async function render(){
   if(state.screen==='camera')return;
@@ -309,7 +320,7 @@ document.getElementById('importIn').onchange=async e=>{
   e.target.value='';
   if(!files.length||state.screen!=='phase')return;
   const {pid,phase}=state;
-  const r=await saveMediaFiles(files,pid,phase,true);
+  const r=await saveMediaFiles(files,pid,phase,true,i=>toast(`匯入中 ${i}/${files.length}，請稍候…`,600000));
   toast(`已匯入 ${r.added} 項${r.skipped?`，略過 ${r.skipped} 項已匯入過的`:''}`,3000);
   render();
 };
@@ -325,10 +336,12 @@ async function fingerprint(f){
   }
 }
 /* 同一張照片只存一次，已存過的會略過 */
-async function saveMediaFiles(files,pid,phase,useFileDate){
-  let added=0, skipped=0;
+async function saveMediaFiles(files,pid,phase,useFileDate,onProgress){
+  let added=0, skipped=0, n=0;
   const seen=new Set();
   for(const f of files){
+    n++;
+    if(onProgress)onProgress(n);
     const fp=await fingerprint(f);
     const exists=seen.has(fp)||(await dbRun('media','readonly',s=>s.index('byFp').count(fp)))>0;
     if(exists){skipped++;continue;}
