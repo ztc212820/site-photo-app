@@ -6,14 +6,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="工地紀錄">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#f2f2f7">
+<meta name="theme-color" content="#000000">
 <title>工地紀錄</title>
 <style>
 [hidden]{display:none !important}
-:root{--bg:#f2f2f7;--card:#fff;--blue:#007aff;--red:#ff3b30;--line:#e5e5ea;--txt:#1c1c1e;--sub:#8e8e93}
+:root{--bg:#000;--card:#1c1c1e;--blue:#0a84ff;--red:#ff453a;--line:#38383a;--txt:#f2f2f7;--sub:#8e8e93}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--txt);-webkit-tap-highlight-color:transparent}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:rgba(255,255,255,.95);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:rgba(28,28,30,.95);border-bottom:1px solid var(--line)}
 header h1{flex:1;margin:0;font-size:17px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{border:0;background:none;color:var(--blue);font-size:16px;padding:6px 8px;min-width:56px}
 main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
@@ -28,14 +28,15 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .cell .tick{position:absolute;right:6px;top:6px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.25);color:#fff;text-align:center;line-height:20px;font-size:14px}
 .cell.sel .tick{background:var(--blue);border-color:var(--blue)}
 .cell.sel img,.cell.sel video{opacity:.75}
-.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:rgba(255,255,255,.96);border-top:1px solid var(--line)}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:rgba(28,28,30,.96);border-top:1px solid var(--line)}
 .btn{flex:1;border:0;border-radius:10px;padding:12px;font-size:16px;background:var(--blue);color:#fff}
-.btn.gray{background:#e5e5ea;color:var(--txt)}
+.btn.gray{background:#3a3a3c;color:var(--txt)}
 .btn:disabled{opacity:.4}
 .empty{text-align:center;color:var(--sub);padding:40px 16px;line-height:1.7}
-.seg{display:flex;background:#e5e5ea;border-radius:9px;padding:2px;margin:0 0 10px}
-.seg button{flex:1;border:0;background:none;padding:8px;border-radius:7px;font-size:14px}
-.seg button.on{background:#fff;font-weight:600}
+.seg{display:flex;background:#2c2c2e;border-radius:9px;padding:2px;margin:0 0 10px}
+.seg button{flex:1;border:0;background:none;color:var(--txt);padding:8px;border-radius:7px;font-size:14px}
+.seg button.on{background:#636366;font-weight:600}
+.dhead{padding:12px 4px 6px;font-size:13px;color:var(--sub)}
 .sheet{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;z-index:20}
 .sheet .wrap{position:relative;flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
 .sheet video.live{width:100%;height:100%;object-fit:cover}
@@ -86,6 +87,7 @@ function setTitle(t){document.getElementById('title').textContent=t;}
 function toast(msg,ms=2200){const t=document.getElementById('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,ms);}
 function revokeUrls(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];}
 function mkUrl(blob){const u=URL.createObjectURL(blob);urls.push(u);return u;}
+function dayKey(ts){const d=new Date(ts);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;}
 
 /* ---------- IndexedDB（資料只存在這台手機的 Safari 網站空間） ---------- */
 function openDB(){
@@ -203,8 +205,14 @@ async function renderPhase(v){
   if(!items.length){
     html+='<div class="empty">這個工程還沒有照片或影片。<br>用下方按鈕拍照或錄影。</div>';
   } else {
-    html+='<div class="grid">';
+    let lastDay='';
     for(const m of items){
+      const day=dayKey(m.created);
+      if(day!==lastDay){
+        if(lastDay)html+='</div>';
+        html+=`<div class="dhead">${day}</div><div class="grid">`;
+        lastDay=day;
+      }
       const sel=selected.has(m.id);
       const u=mkUrl(m.blob);
       const media=m.type==='photo'
@@ -212,7 +220,7 @@ async function renderPhase(v){
         : `<video src="${u}" muted playsinline preload="metadata"></video><span class="badge">▶ ${MAX_SEC}s</span>`;
       html+=`<div class="cell ${sel?'sel':''}" data-id="${esc(m.id)}">${media}${selecting?`<span class="tick">${sel?'✓':''}</span>`:''}</div>`;
     }
-    html+='</div>';
+    if(lastDay)html+='</div>';
   }
   v.innerHTML=html;
 
@@ -265,7 +273,7 @@ function pickMime(){
 async function openCam(){
   if(!navigator.mediaDevices||!window.MediaRecorder){toast('此瀏覽器不支援錄影，請改用拍照');return;}
   try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
   }catch(err){
     toast('無法開啟相機：'+err.name);
     return;
@@ -361,7 +369,7 @@ function shareSelected(items){
 function showSingleSheet(items){
   const o=document.createElement('div');
   o.className='sheet';
-  o.style.cssText='background:#f2f2f7;color:#1c1c1e;overflow:auto;padding:14px;';
+  o.style.cssText='background:#000;color:#f2f2f7;overflow:auto;padding:14px;';
   o.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <b style="font-size:18px">單張逐一傳送（${items.length}）</b>
       <button id="xClose" style="border:0;background:none;color:#007aff;font-size:16px">關閉</button></div>
