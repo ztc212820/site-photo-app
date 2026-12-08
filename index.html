@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="工地紀錄">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
 <title>工地紀錄</title>
 <style>
@@ -39,20 +39,35 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .dhead{padding:12px 4px 6px;font-size:13px;color:var(--sub)}
 .sheet{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;z-index:20}
 .sheet .wrap{position:relative;flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
-.sheet video.live{width:100%;height:100%;object-fit:cover}
 .sheet .ctrl{display:flex;justify-content:space-around;align-items:center;padding:14px calc(env(safe-area-inset-bottom) + 14px)}
-#count{position:absolute;top:calc(env(safe-area-inset-top) + 16px);left:0;right:0;text-align:center;font-size:24px;font-weight:700;text-shadow:0 1px 3px #000}
-.rec{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:var(--red);color:#fff;font-size:22px}
-.rec.on{border-radius:12px;width:56px;height:56px}
-.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:30;max-width:86%;text-align:center}
+.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:40;max-width:86%;text-align:center}
+
+/* 相機主畫面 */
+#camScreen{background:#000}
+.ctop{display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:rgba(0,0,0,.6);z-index:2}
+.ctop select{flex:1;min-width:0;padding:9px 10px;border-radius:8px;border:0;background:#2c2c2e;color:#fff;font-size:15px;appearance:none;-webkit-appearance:none;text-overflow:ellipsis}
+.ctop .icon{flex:0 0 auto;border:0;border-radius:8px;background:#2c2c2e;color:#fff;font-size:18px;padding:8px 10px}
+.camwrap{position:relative;flex:1;min-height:0;overflow:hidden;background:#000}
+#camPrev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#count{position:absolute;top:14px;left:0;right:0;text-align:center;font-size:26px;font-weight:700;text-shadow:0 1px 3px #000}
+.camMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#aaa;line-height:1.7}
+.cmode{display:flex;justify-content:center;gap:8px;padding:8px}
+.cmode button{border:0;border-radius:16px;padding:6px 16px;background:rgba(255,255,255,.2);color:#fff;font-size:14px}
+.cmode button.on{background:#ffcc00;color:#000;font-weight:600}
+.gbtn{width:64px;border:0;background:none;color:#fff;font-size:15px;padding:8px 0}
+.shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:#fff;padding:0;transition:all .15s}
+.shutter.recording{background:var(--red);border-radius:14px;width:56px;height:56px}
+
+/* 編輯器 */
 .editor{background:#000}
 .ewrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;overflow:hidden}
-#ecv{max-width:100%;max-height:calc(100vh - 190px);width:auto;height:auto;touch-action:none;background:#111}
-.etools{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:8px 10px;background:#1c1c1e;border-top:1px solid #38383a}
+#ecv{max-width:100%;max-height:calc(100vh - 230px);width:auto;height:auto;touch-action:none;background:#111}
+.etools{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:8px 10px;background:#1c1c1e;border-top:1px solid #38383a;white-space:nowrap}
 .etools button{flex:0 0 auto;border:0;border-radius:8px;background:#2c2c2e;color:#fff;padding:8px 10px;font-size:14px}
 .etools button.on{background:#0a84ff}
+.etools button:disabled{opacity:.35}
 .etools .swatch{width:26px;height:26px;border-radius:50%;padding:0;border:2px solid #555}
-.etools .swatch.on{border-color:#fff;background-clip:padding-box}
+.etools .swatch.on{border-color:#fff}
 .etools .sep{width:1px;height:22px;background:#48484a;flex:0 0 auto}
 .ectrl{display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:#1c1c1e}
 </style>
@@ -65,30 +80,42 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 </header>
 <main id="view"></main>
 <div id="bar" class="bar" hidden></div>
-<input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
-<div id="cam" class="sheet" hidden>
-  <div class="wrap">
-    <video id="prev" class="live" autoplay muted playsinline></video>
+<input id="importIn" type="file" accept="image/*,video/*" multiple hidden>
+
+<div id="camScreen" class="sheet" hidden>
+  <div class="ctop">
+    <button id="camProjBtn" class="icon" title="管理專案">📁</button>
+    <select id="selProj"></select>
+    <select id="selPhase"></select>
+  </div>
+  <div class="camwrap">
+    <video id="camPrev" autoplay muted playsinline></video>
     <div id="count"></div>
+    <div id="camMsg" class="camMsg" hidden></div>
+  </div>
+  <div class="cmode">
+    <button data-cm="photo" class="on">拍照</button>
+    <button data-cm="video">錄 8 秒</button>
   </div>
   <div class="ctrl">
-    <button class="btn gray" id="camCancel" style="flex:0 0 auto;padding:12px 16px">取消</button>
-    <button class="rec" id="recBtn">●</button>
-    <span style="width:70px"></span>
+    <button id="camGal" class="gbtn">相簿</button>
+    <button id="shutter" class="shutter" aria-label="拍照或錄影"></button>
+    <span style="width:64px"></span>
   </div>
 </div>
+
 <div id="toast" class="toast" hidden></div>
 
 <script>
 const MAX_SEC = 8;
 const DEFAULT_PHASES = ['水電','泥作','木作','油漆','清潔','驗收'];
 let DB = null;
-let state = { screen: 'projects' };
+let state = { screen: 'camera' };
 let selecting = false;
 let selected = new Set();
 let shareMode = 'multi';
 let urls = [];
-let stream = null, rec = null, chunks = [], timer = null, discard = false;
+let camStream = null, camRec = null, camChunks = [], camTimer = null, camMode = 'photo';
 
 /* ---------- 小工具 ---------- */
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -98,6 +125,8 @@ function toast(msg,ms=2200){const t=document.getElementById('toast');t.textConte
 function revokeUrls(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];}
 function mkUrl(blob){const u=URL.createObjectURL(blob);urls.push(u);return u;}
 function dayKey(ts){const d=new Date(ts);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;}
+function loadLast(){try{return JSON.parse(localStorage.getItem('lastLoc')||'{}');}catch(e){return {};}}
+function saveLast(pid,phase){try{localStorage.setItem('lastLoc',JSON.stringify({pid,phase}));}catch(e){}}
 
 /* ---------- IndexedDB（資料只存在這台手機的 Safari 網站空間） ---------- */
 function openDB(){
@@ -132,19 +161,25 @@ async function putMedia(m){return dbRun('media','readwrite',s=>s.put(m));}
 async function delMedia(id){return dbRun('media','readwrite',s=>s.delete(id));}
 
 /* ---------- 路由 ---------- */
-function go(s){state=s;selecting=false;selected=new Set();render();}
+function go(s){
+  if(s.screen==='camera'){showCamera();return;}
+  hideCamera();
+  state=s; selecting=false; selected=new Set(); render();
+}
 document.getElementById('back').onclick=()=>{
   if(state.screen==='phase') go({screen:'project',id:state.pid});
-  else go({screen:'projects'});
+  else if(state.screen==='project') go({screen:'projects'});
+  else go({screen:'camera'});
 };
 
 async function render(){
+  if(state.screen==='camera')return;
   revokeUrls();
   const v=document.getElementById('view');
   const act=document.getElementById('act');
   const bar=document.getElementById('bar');
   bar.hidden=true; act.hidden=true;
-  document.getElementById('back').hidden = state.screen==='projects';
+  document.getElementById('back').hidden=false;
   if(state.screen==='projects') return renderProjects(v);
   if(state.screen==='project') return renderProject(v);
   if(state.screen==='phase') return renderPhase(v);
@@ -152,7 +187,7 @@ async function render(){
 
 /* ---------- 專案列表 ---------- */
 async function renderProjects(v){
-  setTitle('工地紀錄');
+  setTitle('專案管理');
   const act=document.getElementById('act');
   act.hidden=false; act.textContent='+ 新專案';
   act.onclick=async()=>{
@@ -199,6 +234,7 @@ async function renderProject(v){
 /* ---------- 工程內的照片與影片 ---------- */
 async function renderPhase(v){
   const {pid,phase}=state;
+  saveLast(pid,phase);
   const key=keyOf(pid,phase);
   const p=await getProject(pid);
   setTitle(`${p?p.name:''} · ${phase}`);
@@ -213,7 +249,7 @@ async function renderPhase(v){
     html+=`<div class="seg"><button data-m="multi" class="${shareMode==='multi'?'on':''}">多張一次傳</button><button data-m="single" class="${shareMode==='single'?'on':''}">單張逐一傳</button></div>`;
   }
   if(!items.length){
-    html+='<div class="empty">這個工程還沒有照片或影片。<br>用下方按鈕拍照或錄影。</div>';
+    html+='<div class="empty">這個工程還沒有照片或影片。<br>用下方按鈕匯入，或到拍照畫面拍攝。</div>';
   } else {
     let lastDay='';
     for(const m of items){
@@ -257,85 +293,191 @@ async function renderPhase(v){
     };
     document.getElementById('bShare').onclick=()=>shareSelected(items.filter(m=>selected.has(m.id)));
   } else {
-    bar.innerHTML=`<button class="btn gray" id="bVid">🎬 錄 ${MAX_SEC} 秒</button><button class="btn" id="bPhoto">📷 拍照</button>`;
-    document.getElementById('bPhoto').onclick=()=>document.getElementById('photoIn').click();
-    document.getElementById('bVid').onclick=()=>openCam();
+    bar.innerHTML=`<button class="btn gray" id="bImp">📥 匯入</button><button class="btn" id="bCam">📷 拍照</button>`;
+    document.getElementById('bImp').onclick=()=>document.getElementById('importIn').click();
+    document.getElementById('bCam').onclick=()=>go({screen:'camera'});
   }
 }
 
-/* ---------- 拍照（系統相機，每張存入目前工程） ---------- */
-document.getElementById('photoIn').onchange=async e=>{
-  const f=e.target.files[0];
+/* ---------- 匯入手機內建相簿（可多選照片與影片） ---------- */
+document.getElementById('importIn').onchange=async e=>{
+  const files=[...e.target.files];
   e.target.value='';
-  if(!f||state.screen!=='phase')return;
-  await putMedia({id:uid(),key:keyOf(state.pid,state.phase),projectId:state.pid,phase:state.phase,type:'photo',mime:f.type||'image/jpeg',blob:f,created:Date.now()});
-  toast('已存入：'+state.phase);
+  if(!files.length||state.screen!=='phase')return;
+  const {pid,phase}=state;
+  toast(`匯入中…（${files.length} 項）`,60000);
+  let n=0;
+  for(const f of files){
+    const isVid=(f.type||'').startsWith('video');
+    await putMedia({
+      id:uid(),key:keyOf(pid,phase),projectId:pid,phase,
+      type:isVid?'video':'photo',
+      mime:f.type||(isVid?'video/mp4':'image/jpeg'),
+      blob:f,
+      created:f.lastModified||Date.now()
+    });
+    n++;
+  }
+  toast(`已匯入 ${n} 項`);
   render();
 };
 
-/* ---------- 錄影（固定 8 秒，自動停止） ---------- */
+/* ---------- 相機主畫面（打開網頁就是這一頁） ---------- */
+function currentLoc(){
+  const pid=document.getElementById('selProj').value;
+  const phase=document.getElementById('selPhase').value;
+  if(!pid||pid==='__new__'||!phase||phase==='__new__'){toast('請先選擇或新增專案與工程');return null;}
+  return {pid,phase};
+}
+async function fillSelects(prefPid,prefPhase){
+  const projs=await getProjects();
+  const last=loadLast();
+  let pid=prefPid||last.pid;
+  if(!projs.some(p=>p.id===pid))pid=projs[0]?projs[0].id:'__new__';
+  const sp=document.getElementById('selProj');
+  sp.innerHTML=projs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')+'<option value="__new__">＋ 新增專案…</option>';
+  sp.value=pid;
+  await fillPhases(pid,prefPhase||(pid===last.pid?last.phase:null));
+}
+async function fillPhases(pid,preferPhase){
+  const sh=document.getElementById('selPhase');
+  if(!pid||pid==='__new__'){
+    sh.innerHTML='<option value="__new__">＋ 新增工程…</option>';
+    sh.value='__new__';
+    return;
+  }
+  const p=await getProject(pid);
+  const phases=p?p.phases:[];
+  sh.innerHTML=phases.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')+'<option value="__new__">＋ 新增工程…</option>';
+  sh.value=phases.includes(preferPhase)?preferPhase:(phases[0]||'__new__');
+}
+document.getElementById('selProj').onchange=async e=>{
+  if(e.target.value==='__new__'){
+    const name=prompt('專案名稱（例如：○○路住宅）');
+    if(!name||!name.trim()){await fillSelects();return;}
+    const p={id:uid(),name:name.trim(),phases:[...DEFAULT_PHASES],created:Date.now()};
+    await saveProject(p);
+    await fillSelects(p.id,DEFAULT_PHASES[0]);
+  } else {
+    await fillPhases(e.target.value,null);
+  }
+  const loc=currentLoc(); if(loc)saveLast(loc.pid,loc.phase);
+};
+document.getElementById('selPhase').onchange=async e=>{
+  const pid=document.getElementById('selProj').value;
+  if(e.target.value==='__new__'){
+    const name=prompt('新增工程名稱（例如：電路、天花）');
+    if(!name||!name.trim()){await fillPhases(pid,null);return;}
+    const p=await getProject(pid);
+    if(p&&!p.phases.includes(name.trim())){p.phases.push(name.trim());await saveProject(p);}
+    await fillPhases(pid,name.trim());
+  }
+  const loc=currentLoc(); if(loc)saveLast(loc.pid,loc.phase);
+};
+document.getElementById('camProjBtn').onclick=()=>go({screen:'projects'});
+document.getElementById('camGal').onclick=()=>{
+  const loc=currentLoc();
+  if(loc)go({screen:'phase',pid:loc.pid,phase:loc.phase});
+  else go({screen:'projects'});
+};
+document.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>{
+  camMode=b.dataset.cm;
+  document.querySelectorAll('[data-cm]').forEach(x=>x.classList.toggle('on',x===b));
+});
+document.getElementById('shutter').onclick=()=>{
+  if(camMode==='photo')takePhoto();
+  else toggleRecord();
+};
+
+async function showCamera(){
+  state={screen:'camera'};
+  selecting=false; selected=new Set();
+  document.getElementById('bar').hidden=true;
+  document.getElementById('act').hidden=true;
+  document.getElementById('back').hidden=true;
+  setTitle('拍照');
+  document.getElementById('camScreen').hidden=false;
+  const last=loadLast();
+  await fillSelects(last.pid,last.phase);
+  await startCamera();
+}
+function hideCamera(){
+  if(camRec&&camRec.state!=='inactive'){toast('錄影中，請先停止');return;}
+  stopCamera();
+  document.getElementById('camScreen').hidden=true;
+}
+async function startCamera(){
+  stopCamera();
+  const msg=document.getElementById('camMsg');
+  msg.hidden=true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    msg.textContent='此瀏覽器不支援相機，請用「匯入」功能';msg.hidden=false;return;
+  }
+  try{
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+  }catch(err){
+    msg.textContent='無法開啟相機（'+err.name+'）。請到設定允許 Safari 使用相機，或改用「相簿 → 匯入」。';
+    msg.hidden=false;return;
+  }
+  const v=document.getElementById('camPrev');
+  v.srcObject=camStream; v.play().catch(()=>{});
+}
+function stopCamera(){
+  if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;}
+  const v=document.getElementById('camPrev');
+  if(v)v.srcObject=null;
+}
+async function takePhoto(){
+  const loc=currentLoc(); if(!loc)return;
+  const v=document.getElementById('camPrev');
+  if(!v.videoWidth){toast('相機尚未就緒');return;}
+  const cv=document.createElement('canvas');
+  cv.width=v.videoWidth; cv.height=v.videoHeight;
+  cv.getContext('2d').drawImage(v,0,0,cv.width,cv.height);
+  const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.92));
+  if(!blob){toast('拍照失敗');return;}
+  await putMedia({id:uid(),key:keyOf(loc.pid,loc.phase),projectId:loc.pid,phase:loc.phase,type:'photo',mime:'image/jpeg',blob,created:Date.now()});
+  toast('已存入：'+loc.phase,1400);
+}
 function pickMime(){
   for(const t of ['video/mp4','video/webm;codecs=vp9','video/webm']){
     if(window.MediaRecorder&&MediaRecorder.isTypeSupported(t))return t;
   }
   return '';
 }
-async function openCam(){
-  if(!navigator.mediaDevices||!window.MediaRecorder){toast('此瀏覽器不支援錄影，請改用拍照');return;}
-  try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
-  }catch(err){
-    toast('無法開啟相機：'+err.name);
-    return;
-  }
-  const prev=document.getElementById('prev');
-  prev.srcObject=stream; prev.play().catch(()=>{});
-  document.getElementById('cam').hidden=false;
-  document.getElementById('count').textContent='';
-  const btn=document.getElementById('recBtn');
-  btn.classList.remove('on'); btn.textContent='●';
-  btn.onclick=beginRecord;
-  document.getElementById('camCancel').onclick=cancelCam;
+function toggleRecord(){
+  if(camRec&&camRec.state!=='inactive'){camRec.stop();return;}
+  startRecord();
 }
-function beginRecord(){
+function startRecord(){
+  const loc=currentLoc(); if(!loc)return;
+  if(!camStream){toast('相機尚未開啟');return;}
+  if(!window.MediaRecorder){toast('此瀏覽器不支援錄影');return;}
   const mime=pickMime();
-  chunks=[]; discard=false;
-  rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
-  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
-  rec.onstop=async()=>{
-    if(discard){closeCam();return;}
-    const type=rec.mimeType||mime||'video/mp4';
-    const blob=new Blob(chunks,{type});
-    const key=keyOf(state.pid,state.phase), pid=state.pid, ph=state.phase;
-    closeCam();
+  camChunks=[];
+  camRec=new MediaRecorder(camStream,mime?{mimeType:mime}:undefined);
+  camRec.ondataavailable=e=>{if(e.data&&e.data.size)camChunks.push(e.data);};
+  camRec.onstop=async()=>{
+    clearInterval(camTimer);
+    document.getElementById('count').textContent='';
+    document.getElementById('shutter').classList.remove('recording');
+    const type=camRec.mimeType||mime||'video/mp4';
+    const blob=new Blob(camChunks,{type});
     if(blob.size){
-      await putMedia({id:uid(),key,projectId:pid,phase:ph,type:'video',mime:type,blob,created:Date.now()});
-      toast('影片已存入：'+ph);
-      render();
+      await putMedia({id:uid(),key:keyOf(loc.pid,loc.phase),projectId:loc.pid,phase:loc.phase,type:'video',mime:type,blob,created:Date.now()});
+      toast('影片已存入：'+loc.phase,1400);
     } else toast('錄影失敗，請再試一次');
   };
-  rec.start();
-  const btn=document.getElementById('recBtn');
-  btn.classList.add('on'); btn.textContent=''; btn.onclick=null;
+  camRec.start();
+  document.getElementById('shutter').classList.add('recording');
   let left=MAX_SEC;
   const cnt=document.getElementById('count');
   cnt.textContent=left;
-  timer=setInterval(()=>{
+  camTimer=setInterval(()=>{
     left--;
     cnt.textContent=left>0?left:'';
-    if(left<=0){clearInterval(timer);if(rec&&rec.state!=='inactive')rec.stop();}
+    if(left<=0){clearInterval(camTimer);if(camRec&&camRec.state!=='inactive')camRec.stop();}
   },1000);
-}
-function cancelCam(){
-  if(rec&&rec.state!=='inactive'){discard=true;clearInterval(timer);rec.stop();}
-  else closeCam();
-}
-function closeCam(){
-  clearInterval(timer);
-  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
-  document.getElementById('prev').srcObject=null;
-  document.getElementById('cam').hidden=true;
-  rec=null;
 }
 
 /* ---------- 預覽 ---------- */
@@ -359,126 +501,310 @@ function preview(m){
   document.body.appendChild(o);
 }
 
-/* ---------- 編輯器（仿 LINE：文字、箭頭、方框、尺寸標註） ---------- */
-const COLORS=['#ff3b30','#ffcc00','#ffffff','#000000','#0a84ff'];
-function fgOn(c){return ['#ffffff','#ffcc00'].includes(c)?'#000000':'#ffffff';}
-function paint(ctx,op,W){
-  const lw=Math.max(4,W*0.006), fs=Math.max(28,W*0.04);
+/* ---------- 編輯器（仿 LINE：文字、箭頭、方框、尺寸標註） ----------
+   每個標註都是可選取的物件：可移動、可拉大縮小、可換色，並支援上一步與重做 */
+const COLORS=['#ff3b30','#ffcc00','#ffffff','#000000','#0a84ff','#34c759'];
+const FONT='-apple-system,"PingFang TC","Noto Sans TC",sans-serif';
+function fgOn(c){return ['#ffffff','#ffcc00','#34c759'].includes(c)?'#000000':'#ffffff';}
+function drawHead(ctx,x,y,ang,hl){
+  ctx.beginPath(); ctx.moveTo(x,y);
+  ctx.lineTo(x-hl*Math.cos(ang-Math.PI/6),y-hl*Math.sin(ang-Math.PI/6));
+  ctx.lineTo(x-hl*Math.cos(ang+Math.PI/6),y-hl*Math.sin(ang+Math.PI/6));
+  ctx.closePath(); ctx.fill();
+}
+function paint(ctx,o,W){
+  const lw=o.lw||Math.max(4,W*0.006), fs=o.fs||Math.max(28,W*0.04);
   ctx.save();
-  ctx.lineWidth=lw; ctx.strokeStyle=op.c; ctx.fillStyle=op.c; ctx.lineCap='round'; ctx.lineJoin='round';
-  ctx.font=`600 ${fs}px -apple-system,"PingFang TC",sans-serif`;
-  if(op.t==='arrow'){
-    ctx.beginPath(); ctx.moveTo(op.x1,op.y1); ctx.lineTo(op.x2,op.y2); ctx.stroke();
-    const ang=Math.atan2(op.y2-op.y1,op.x2-op.x1), hl=lw*4;
-    ctx.beginPath(); ctx.moveTo(op.x2,op.y2);
-    ctx.lineTo(op.x2-hl*Math.cos(ang-Math.PI/6),op.y2-hl*Math.sin(ang-Math.PI/6));
-    ctx.lineTo(op.x2-hl*Math.cos(ang+Math.PI/6),op.y2-hl*Math.sin(ang+Math.PI/6));
-    ctx.closePath(); ctx.fill();
-  } else if(op.t==='rect'){
-    ctx.strokeRect(Math.min(op.x1,op.x2),Math.min(op.y1,op.y2),Math.abs(op.x2-op.x1),Math.abs(op.y2-op.y1));
-  } else if(op.t==='dim'){
-    ctx.beginPath(); ctx.moveTo(op.x1,op.y1); ctx.lineTo(op.x2,op.y2); ctx.stroke();
-    const perp=Math.atan2(op.y2-op.y1,op.x2-op.x1)+Math.PI/2, tk=lw*4;
-    for(const [x,y] of [[op.x1,op.y1],[op.x2,op.y2]]){
-      ctx.beginPath(); ctx.moveTo(x+tk*Math.cos(perp),y+tk*Math.sin(perp)); ctx.lineTo(x-tk*Math.cos(perp),y-tk*Math.sin(perp)); ctx.stroke();
-    }
-    if(op.label){
-      const mx=(op.x1+op.x2)/2, my=(op.y1+op.y2)/2, pad=fs*0.3;
-      ctx.textAlign='center'; ctx.textBaseline='middle';
-      const tw=ctx.measureText(op.label).width;
-      ctx.fillStyle=op.c; ctx.fillRect(mx-tw/2-pad,my-fs*0.6,tw+pad*2,fs*1.2);
-      ctx.fillStyle=fgOn(op.c); ctx.fillText(op.label,mx,my);
-    }
-  } else if(op.t==='text'){
-    ctx.textAlign='left'; ctx.textBaseline='top';
-    const lines=op.text.split('\n'), lh=fs*1.3, pad=fs*0.3;
+  ctx.lineWidth=lw; ctx.strokeStyle=o.c; ctx.fillStyle=o.c; ctx.lineCap='round'; ctx.lineJoin='round';
+  if(o.t==='text'){
+    ctx.font=`600 ${fs}px ${FONT}`; ctx.textAlign='left'; ctx.textBaseline='top';
+    const lines=o.text.split('\n'), lh=fs*1.3, pad=fs*0.3;
     const tw=Math.max(...lines.map(l=>ctx.measureText(l).width));
-    ctx.fillStyle=op.bg; ctx.fillRect(op.x-pad,op.y-pad,tw+pad*2,lines.length*lh+pad*2);
-    ctx.fillStyle=fgOn(op.bg);
-    lines.forEach((l,i)=>ctx.fillText(l,op.x,op.y+i*lh));
+    o._w=tw+pad*2; o._h=lines.length*lh+pad*2;
+    if(o.box){ctx.fillStyle=o.c; ctx.fillRect(o.x,o.y,o._w,o._h);}
+    ctx.fillStyle=o.box?fgOn(o.c):o.c;
+    lines.forEach((l,i)=>ctx.fillText(l,o.x+pad,o.y+pad+i*lh));
+  } else if(o.t==='rect'){
+    ctx.strokeRect(Math.min(o.x1,o.x2),Math.min(o.y1,o.y2),Math.abs(o.x2-o.x1),Math.abs(o.y2-o.y1));
+  } else if(o.t==='arrow'||o.t==='dim'){
+    ctx.beginPath(); ctx.moveTo(o.x1,o.y1); ctx.lineTo(o.x2,o.y2); ctx.stroke();
+    const ang=Math.atan2(o.y2-o.y1,o.x2-o.x1), hl=lw*4+fs*0.25;
+    drawHead(ctx,o.x2,o.y2,ang,hl);
+    if(o.dbl)drawHead(ctx,o.x1,o.y1,ang+Math.PI,hl);
+    if(o.t==='dim'&&o.label){
+      const mx=(o.x1+o.x2)/2, my=(o.y1+o.y2)/2, pad=fs*0.3;
+      ctx.font=`600 ${fs}px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle';
+      const tw=ctx.measureText(o.label).width;
+      ctx.fillStyle=o.c; ctx.fillRect(mx-tw/2-pad,my-fs*0.6,tw+pad*2,fs*1.2);
+      ctx.fillStyle=fgOn(o.c); ctx.fillText(o.label,mx,my);
+    }
   }
   ctx.restore();
 }
+function distSeg(p,o){
+  const dx=o.x2-o.x1, dy=o.y2-o.y1, L=dx*dx+dy*dy||1;
+  let t=((p.x-o.x1)*dx+(p.y-o.y1)*dy)/L; t=Math.max(0,Math.min(1,t));
+  return Math.hypot(o.x1+t*dx-p.x,o.y1+t*dy-p.y);
+}
+function hitObj(o,p,W){
+  const tol=Math.max((o.lw||4)*2,W*0.02);
+  if(o.t==='text')return p.x>=o.x-tol&&p.x<=o.x+(o._w||0)+tol&&p.y>=o.y-tol&&p.y<=o.y+(o._h||0)+tol;
+  if(o.t==='rect'){
+    const x0=Math.min(o.x1,o.x2),x1=Math.max(o.x1,o.x2),y0=Math.min(o.y1,o.y2),y1=Math.max(o.y1,o.y2);
+    return p.x>=x0-tol&&p.x<=x1+tol&&p.y>=y0-tol&&p.y<=y1+tol;
+  }
+  return distSeg(p,o)<=tol;
+}
+function handlesOf(o){
+  if(o.t==='text')return [{k:'se',x:o.x+(o._w||0),y:o.y+(o._h||0)}];
+  if(o.t==='rect'){
+    const x0=Math.min(o.x1,o.x2),x1=Math.max(o.x1,o.x2),y0=Math.min(o.y1,o.y2),y1=Math.max(o.y1,o.y2);
+    return [{k:'nw',x:x0,y:y0},{k:'ne',x:x1,y:y0},{k:'sw',x:x0,y:y1},{k:'se',x:x1,y:y1}];
+  }
+  return [{k:'p1',x:o.x1,y:o.y1},{k:'p2',x:o.x2,y:o.y2}];
+}
+
 function openEditor(m){
-  const o=document.createElement('div');
-  o.className='sheet editor';
-  o.innerHTML=`
+  const root=document.createElement('div');
+  root.className='sheet editor';
+  root.innerHTML=`
     <div class="ewrap"><canvas id="ecv"></canvas></div>
     <div class="etools">
       <button data-t="text">文字</button>
-      <button data-t="arrow">箭頭</button>
+      <button data-t="arrow" class="on">箭頭</button>
       <button data-t="rect">方框</button>
       <button data-t="dim">尺寸</button>
       <span class="sep"></span>
+      <button id="eUndo">↶ 上一步</button>
+      <button id="eRedo">↷ 重做</button>
+      <button id="eDel" hidden>🗑 刪除</button>
+    </div>
+    <div class="etools">
       ${COLORS.map(c=>`<button class="swatch" data-c="${c}" style="background:${c}"></button>`).join('')}
       <span class="sep"></span>
-      <button id="eUndo">復原</button>
+      <button id="eBox" hidden>有框</button>
+      <button id="eText" hidden>改文字</button>
+      <button id="eDbl" hidden>雙頭</button>
+      <button id="eLabel" hidden>改數字</button>
     </div>
     <div class="ectrl">
       <button class="btn gray" id="eCancel">取消</button>
       <button class="btn" id="eSave">完成（存為新照片）</button>
     </div>`;
-  document.body.appendChild(o);
-  const cv=o.querySelector('#ecv'), ctx=cv.getContext('2d');
-  let tool='arrow', color=COLORS[0], ops=[], drag=null, base=null;
+  document.body.appendChild(root);
+  const $=id=>root.querySelector('#'+id);
+  const cv=$('ecv'), ctx=cv.getContext('2d');
   const url=URL.createObjectURL(m.blob);
+  let objs=[], sel=null, undoStack=[], redoStack=[], tool='arrow', color=COLORS[0], drag=null, base=null;
+  const selObj=()=>objs.find(x=>x.id===sel)||null;
+  const snap=()=>JSON.parse(JSON.stringify(objs));
+  const clone=o=>JSON.parse(JSON.stringify(o));
+
+  function draw(extra,noHandles){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    if(base)ctx.drawImage(base,0,0,cv.width,cv.height);
+    for(const o of objs)paint(ctx,o,cv.width);
+    if(extra)paint(ctx,extra,cv.width);
+    if(!noHandles){const s=selObj(); if(s)drawSelection(s);}
+  }
+  function drawSelection(o){
+    const W=cv.width, r=Math.max(12,W*0.016);
+    ctx.save();
+    ctx.strokeStyle='#0a84ff'; ctx.lineWidth=Math.max(3,W*0.004);
+    if(o.t==='text'){
+      ctx.setLineDash([r*0.5,r*0.5]);
+      ctx.strokeRect(o.x-6,o.y-6,(o._w||0)+12,(o._h||0)+12);
+      ctx.setLineDash([]);
+    } else if(o.t==='rect'){
+      ctx.setLineDash([r*0.5,r*0.5]);
+      const x0=Math.min(o.x1,o.x2),y0=Math.min(o.y1,o.y2);
+      ctx.strokeRect(x0-6,y0-6,Math.abs(o.x2-o.x1)+12,Math.abs(o.y2-o.y1)+12);
+      ctx.setLineDash([]);
+    }
+    for(const h of handlesOf(o)){
+      ctx.beginPath(); ctx.arc(h.x,h.y,r,0,Math.PI*2);
+      ctx.fillStyle='#ffffff'; ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function pt(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height};}
+  function updateBtns(){
+    $('eUndo').disabled=!undoStack.length;
+    $('eRedo').disabled=!redoStack.length;
+  }
+  function updateSelBar(){
+    const s=selObj();
+    const show=(id,on)=>{$(id).hidden=!on;};
+    show('eDel',!!s);
+    show('eBox',!!s&&s.t==='text');
+    show('eText',!!s&&s.t==='text');
+    show('eDbl',!!s&&(s.t==='arrow'||s.t==='dim'));
+    show('eLabel',!!s&&s.t==='dim');
+    if(s){
+      $('eBox').textContent=s.box?'有框':'無框';
+      $('eDbl').textContent=s.dbl?'雙頭':'單頭';
+    }
+    const cur=s?s.c:color;
+    root.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',b.dataset.c===cur));
+    updateBtns();
+  }
+  function commitHistory(before){undoStack.push(before);redoStack=[];updateBtns();}
+  function keepSelValid(){if(sel&&!objs.some(x=>x.id===sel))sel=null;}
+
   const img=new Image();
   img.onload=()=>{cv.width=img.naturalWidth;cv.height=img.naturalHeight;base=img;draw();};
   img.onerror=()=>toast('無法載入照片');
   img.src=url;
 
-  function draw(extra){
-    ctx.clearRect(0,0,cv.width,cv.height);
-    if(base)ctx.drawImage(base,0,0,cv.width,cv.height);
-    for(const op of ops)paint(ctx,op,cv.width);
-    if(extra)paint(ctx,extra,cv.width);
-  }
-  function pt(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height};}
-  function makeOp(d){return {t:tool,x1:d.x1,y1:d.y1,x2:d.x2,y2:d.y2,c:color};}
-
   cv.addEventListener('pointerdown',e=>{
     if(!base)return;
-    const p=pt(e);
+    const p=pt(e), W=cv.width, tolH=Math.max(12,W*0.016)*2.2;
+    const s=selObj();
+    if(s){
+      const hit=handlesOf(s).find(h=>Math.hypot(h.x-p.x,h.y-p.y)<=tolH);
+      if(hit){
+        drag={mode:'handle',k:hit.k,before:snap(),o0:clone(s),sx:p.x,sy:p.y,moved:false};
+        cv.setPointerCapture(e.pointerId); return;
+      }
+    }
+    for(let i=objs.length-1;i>=0;i--){
+      const o=objs[i];
+      if(hitObj(o,p,W)){
+        sel=o.id;
+        drag={mode:'move',before:snap(),o0:clone(o),sx:p.x,sy:p.y,moved:false};
+        cv.setPointerCapture(e.pointerId);
+        updateSelBar(); draw(); return;
+      }
+    }
+    sel=null; updateSelBar();
     if(tool==='text'){
       const txt=prompt('輸入文字（可換行）');
-      if(txt&&txt.trim()){ops.push({t:'text',x:p.x,y:p.y,text:txt.trim(),bg:color});draw();}
-      return;
+      if(txt&&txt.trim()){
+        const before=snap();
+        const o={id:uid(),t:'text',x:p.x,y:p.y,text:txt.trim(),c:color,box:true,fs:Math.max(28,W*0.04)};
+        objs.push(o); sel=o.id; commitHistory(before); updateSelBar();
+      }
+      draw(); return;
     }
-    drag={x1:p.x,y1:p.y,x2:p.x,y2:p.y};
-    cv.setPointerCapture(e.pointerId);
+    if(tool){
+      drag={mode:'create',before:snap(),
+        o:{id:uid(),t:tool,x1:p.x,y1:p.y,x2:p.x,y2:p.y,c:color,lw:Math.max(4,W*0.006),fs:Math.max(28,W*0.04),dbl:tool==='dim'},
+        moved:false};
+      cv.setPointerCapture(e.pointerId);
+    }
+    draw();
   });
+
   cv.addEventListener('pointermove',e=>{
     if(!drag)return;
-    const p=pt(e); drag.x2=p.x; drag.y2=p.y;
-    draw(makeOp(drag));
+    const p=pt(e), dx=p.x-drag.sx, dy=p.y-drag.sy;
+    if(Math.hypot(dx,dy)>3)drag.moved=true;
+    if(drag.mode==='create'){
+      drag.o.x2=p.x; drag.o.y2=p.y;
+      draw(drag.o,true); return;
+    }
+    const o=selObj(); if(!o)return;
+    const o0=drag.o0;
+    if(drag.mode==='move'){
+      if(o.t==='text'){o.x=o0.x+dx;o.y=o0.y+dy;}
+      else {o.x1=o0.x1+dx;o.y1=o0.y1+dy;o.x2=o0.x2+dx;o.y2=o0.y2+dy;}
+    } else if(drag.mode==='handle'){
+      if(o.t==='text'){
+        const w0=o0._w||1;
+        const scale=Math.max(0.25,(p.x-o0.x)/w0);
+        o.fs=Math.max(12,o0.fs*scale);
+      } else if(o.t==='rect'){
+        switch(drag.k){
+          case 'nw':o.x1=p.x;o.y1=p.y;break;
+          case 'ne':o.x2=p.x;o.y1=p.y;break;
+          case 'sw':o.x1=p.x;o.y2=p.y;break;
+          case 'se':o.x2=p.x;o.y2=p.y;break;
+        }
+      } else {
+        if(drag.k==='p1'){o.x1=p.x;o.y1=p.y;} else {o.x2=p.x;o.y2=p.y;}
+      }
+    }
+    draw();
   });
+
   cv.addEventListener('pointerup',()=>{
     if(!drag)return;
     const d=drag; drag=null;
-    if(Math.hypot(d.x2-d.x1,d.y2-d.y1)<cv.width*0.01){draw();return;}
-    const op=makeOp(d);
-    if(tool==='dim'){
-      const label=prompt('標註的數字（例如：120 cm）');
-      if(!label||!label.trim()){draw();return;}
-      op.label=label.trim();
+    if(d.mode==='create'){
+      const o=d.o;
+      if(Math.hypot(o.x2-o.x1,o.y2-o.y1)<cv.width*0.015){draw();return;}
+      if(o.t==='dim'){
+        const label=prompt('標註的數字（例如：120 cm）');
+        if(!label||!label.trim()){draw();return;}
+        o.label=label.trim();
+      }
+      objs.push(o); sel=o.id;
+      commitHistory(d.before); updateSelBar(); draw();
+      return;
     }
-    ops.push(op); draw();
+    if(d.moved)commitHistory(d.before);
+    draw();
   });
   cv.addEventListener('pointercancel',()=>{drag=null;draw();});
 
-  const toolBtns=o.querySelectorAll('[data-t]');
-  toolBtns.forEach(b=>b.onclick=()=>{tool=b.dataset.t;toolBtns.forEach(x=>x.classList.toggle('on',x===b));});
-  const colorBtns=o.querySelectorAll('[data-c]');
-  colorBtns.forEach(b=>b.onclick=()=>{color=b.dataset.c;colorBtns.forEach(x=>x.classList.toggle('on',x===b));});
-  o.querySelector('[data-t="arrow"]').classList.add('on');
-  colorBtns[0].classList.add('on');
-  o.querySelector('#eUndo').onclick=()=>{ops.pop();draw();};
+  const toolBtns=root.querySelectorAll('[data-t]');
+  toolBtns.forEach(b=>b.onclick=()=>{
+    tool=b.dataset.t;
+    toolBtns.forEach(x=>x.classList.toggle('on',x===b));
+    sel=null; updateSelBar(); draw();
+  });
+  root.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{
+    color=b.dataset.c;
+    const s=selObj();
+    if(s){
+      const before=snap();
+      s.c=color;
+      commitHistory(before);
+    }
+    updateSelBar(); draw();
+  });
+  $('eUndo').onclick=()=>{
+    if(!undoStack.length)return;
+    redoStack.push(snap());
+    objs=undoStack.pop(); keepSelValid(); updateSelBar(); draw();
+  };
+  $('eRedo').onclick=()=>{
+    if(!redoStack.length)return;
+    undoStack.push(snap());
+    objs=redoStack.pop(); keepSelValid(); updateSelBar(); draw();
+  };
+  $('eDel').onclick=()=>{
+    if(!sel)return;
+    const before=snap();
+    objs=objs.filter(x=>x.id!==sel); sel=null;
+    commitHistory(before); updateSelBar(); draw();
+  };
+  $('eBox').onclick=()=>{
+    const s=selObj(); if(!s)return;
+    const before=snap(); s.box=!s.box; commitHistory(before); updateSelBar(); draw();
+  };
+  $('eDbl').onclick=()=>{
+    const s=selObj(); if(!s)return;
+    const before=snap(); s.dbl=!s.dbl; commitHistory(before); updateSelBar(); draw();
+  };
+  $('eText').onclick=()=>{
+    const s=selObj(); if(!s)return;
+    const txt=prompt('修改文字',s.text);
+    if(txt==null||!txt.trim())return;
+    const before=snap(); s.text=txt.trim(); commitHistory(before); draw();
+  };
+  $('eLabel').onclick=()=>{
+    const s=selObj(); if(!s)return;
+    const txt=prompt('修改數字',s.label||'');
+    if(txt==null)return;
+    const before=snap(); s.label=txt.trim(); commitHistory(before); draw();
+  };
 
-  const close=()=>{URL.revokeObjectURL(url);o.remove();};
-  o.querySelector('#eCancel').onclick=close;
-  o.querySelector('#eSave').onclick=()=>{
+  const close=()=>{URL.revokeObjectURL(url);root.remove();};
+  $('eCancel').onclick=close;
+  $('eSave').onclick=()=>{
     if(!base)return;
-    draw();
+    sel=null; draw(null,true);
     cv.toBlob(async blob=>{
       if(!blob){toast('儲存失敗');return;}
       await putMedia({id:uid(),key:keyOf(m.projectId,m.phase),projectId:m.projectId,phase:m.phase,type:'photo',mime:'image/jpeg',blob,created:Date.now()});
@@ -487,11 +813,15 @@ function openEditor(m){
       render();
     },'image/jpeg',0.92);
   };
+  updateSelBar();
 }
 
 /* ---------- 分享 ---------- */
 function toFile(m){
-  const ext=m.type==='photo'?'jpg':(m.mime.includes('webm')?'webm':'mp4');
+  let ext='jpg';
+  if(m.type!=='photo'){
+    ext=m.mime.includes('webm')?'webm':(m.mime.includes('quicktime')?'mov':'mp4');
+  }
   return new File([m.blob],`${m.phase}_${m.id}.${ext}`,{type:m.mime});
 }
 async function shareFiles(files,title){
@@ -520,7 +850,7 @@ function showSingleSheet(items){
   o.style.cssText='background:#000;color:#f2f2f7;overflow:auto;padding:14px;';
   o.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <b style="font-size:18px">單張逐一傳送（${items.length}）</b>
-      <button id="xClose" style="border:0;background:none;color:#007aff;font-size:16px">關閉</button></div>
+      <button id="xClose" style="border:0;background:none;color:#0a84ff;font-size:16px">關閉</button></div>
     <p style="color:#8e8e93;font-size:14px;line-height:1.6">每按一次會開啟分享表單，選好 LINE 聊天室送出後，回到這裡按下一張。</p>`;
   items.forEach((m,i)=>{
     const b=document.createElement('button');
@@ -534,15 +864,16 @@ function showSingleSheet(items){
   o.querySelector('#xClose').onclick=()=>o.remove();
 }
 
-/* ---------- 啟動 ---------- */
+/* ---------- 啟動：直接進入拍照畫面 ---------- */
 (async function init(){
   try{
     DB=await openDB();
   }catch(e){
+    document.getElementById('camScreen').hidden=true;
     document.getElementById('view').innerHTML='<div class="empty">無法開啟本機儲存。請確認 Safari 沒有封鎖網站資料。</div>';
     return;
   }
-  render();
+  showCamera();
 })();
 </script>
 </body>
