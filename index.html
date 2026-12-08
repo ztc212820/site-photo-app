@@ -45,6 +45,16 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .rec{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:var(--red);color:#fff;font-size:22px}
 .rec.on{border-radius:12px;width:56px;height:56px}
 .toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:30;max-width:86%;text-align:center}
+.editor{background:#000}
+.ewrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;overflow:hidden}
+#ecv{max-width:100%;max-height:calc(100vh - 190px);width:auto;height:auto;touch-action:none;background:#111}
+.etools{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:8px 10px;background:#1c1c1e;border-top:1px solid #38383a}
+.etools button{flex:0 0 auto;border:0;border-radius:8px;background:#2c2c2e;color:#fff;padding:8px 10px;font-size:14px}
+.etools button.on{background:#0a84ff}
+.etools .swatch{width:26px;height:26px;border-radius:50%;padding:0;border:2px solid #555}
+.etools .swatch.on{border-color:#fff;background-clip:padding-box}
+.etools .sep{width:1px;height:22px;background:#48484a;flex:0 0 auto}
+.ectrl{display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:#1c1c1e}
 </style>
 </head>
 <body>
@@ -336,9 +346,147 @@ function preview(m){
   o.innerHTML=`<div class="wrap">${m.type==='photo'
     ? `<img src="${u}" style="max-width:100%;max-height:100%;object-fit:contain">`
     : `<video src="${u}" controls playsinline autoplay style="max-width:100%;max-height:100%"></video>`}</div>
-    <div class="ctrl"><button class="btn gray" style="flex:0 0 auto">關閉</button></div>`;
-  o.querySelector('button').onclick=()=>{URL.revokeObjectURL(u);o.remove();};
+    <div class="ctrl">
+      <button class="btn gray" id="pClose" style="flex:0 0 auto;padding:12px 14px">關閉</button>
+      ${m.type==='photo'?'<button class="btn gray" id="pEdit" style="flex:0 0 auto;padding:12px 14px">✏️ 編輯</button>':''}
+      <button class="btn" id="pShare" style="flex:0 0 auto;padding:12px 14px">↗ 分享</button>
+    </div>`;
+  const close=()=>{URL.revokeObjectURL(u);o.remove();};
+  o.querySelector('#pClose').onclick=close;
+  o.querySelector('#pShare').onclick=()=>shareFiles([toFile(m)],'');
+  const eb=o.querySelector('#pEdit');
+  if(eb)eb.onclick=()=>{close();openEditor(m);};
   document.body.appendChild(o);
+}
+
+/* ---------- 編輯器（仿 LINE：文字、箭頭、方框、尺寸標註） ---------- */
+const COLORS=['#ff3b30','#ffcc00','#ffffff','#000000','#0a84ff'];
+function fgOn(c){return ['#ffffff','#ffcc00'].includes(c)?'#000000':'#ffffff';}
+function paint(ctx,op,W){
+  const lw=Math.max(4,W*0.006), fs=Math.max(28,W*0.04);
+  ctx.save();
+  ctx.lineWidth=lw; ctx.strokeStyle=op.c; ctx.fillStyle=op.c; ctx.lineCap='round'; ctx.lineJoin='round';
+  ctx.font=`600 ${fs}px -apple-system,"PingFang TC",sans-serif`;
+  if(op.t==='arrow'){
+    ctx.beginPath(); ctx.moveTo(op.x1,op.y1); ctx.lineTo(op.x2,op.y2); ctx.stroke();
+    const ang=Math.atan2(op.y2-op.y1,op.x2-op.x1), hl=lw*4;
+    ctx.beginPath(); ctx.moveTo(op.x2,op.y2);
+    ctx.lineTo(op.x2-hl*Math.cos(ang-Math.PI/6),op.y2-hl*Math.sin(ang-Math.PI/6));
+    ctx.lineTo(op.x2-hl*Math.cos(ang+Math.PI/6),op.y2-hl*Math.sin(ang+Math.PI/6));
+    ctx.closePath(); ctx.fill();
+  } else if(op.t==='rect'){
+    ctx.strokeRect(Math.min(op.x1,op.x2),Math.min(op.y1,op.y2),Math.abs(op.x2-op.x1),Math.abs(op.y2-op.y1));
+  } else if(op.t==='dim'){
+    ctx.beginPath(); ctx.moveTo(op.x1,op.y1); ctx.lineTo(op.x2,op.y2); ctx.stroke();
+    const perp=Math.atan2(op.y2-op.y1,op.x2-op.x1)+Math.PI/2, tk=lw*4;
+    for(const [x,y] of [[op.x1,op.y1],[op.x2,op.y2]]){
+      ctx.beginPath(); ctx.moveTo(x+tk*Math.cos(perp),y+tk*Math.sin(perp)); ctx.lineTo(x-tk*Math.cos(perp),y-tk*Math.sin(perp)); ctx.stroke();
+    }
+    if(op.label){
+      const mx=(op.x1+op.x2)/2, my=(op.y1+op.y2)/2, pad=fs*0.3;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      const tw=ctx.measureText(op.label).width;
+      ctx.fillStyle=op.c; ctx.fillRect(mx-tw/2-pad,my-fs*0.6,tw+pad*2,fs*1.2);
+      ctx.fillStyle=fgOn(op.c); ctx.fillText(op.label,mx,my);
+    }
+  } else if(op.t==='text'){
+    ctx.textAlign='left'; ctx.textBaseline='top';
+    const lines=op.text.split('\n'), lh=fs*1.3, pad=fs*0.3;
+    const tw=Math.max(...lines.map(l=>ctx.measureText(l).width));
+    ctx.fillStyle=op.bg; ctx.fillRect(op.x-pad,op.y-pad,tw+pad*2,lines.length*lh+pad*2);
+    ctx.fillStyle=fgOn(op.bg);
+    lines.forEach((l,i)=>ctx.fillText(l,op.x,op.y+i*lh));
+  }
+  ctx.restore();
+}
+function openEditor(m){
+  const o=document.createElement('div');
+  o.className='sheet editor';
+  o.innerHTML=`
+    <div class="ewrap"><canvas id="ecv"></canvas></div>
+    <div class="etools">
+      <button data-t="text">文字</button>
+      <button data-t="arrow">箭頭</button>
+      <button data-t="rect">方框</button>
+      <button data-t="dim">尺寸</button>
+      <span class="sep"></span>
+      ${COLORS.map(c=>`<button class="swatch" data-c="${c}" style="background:${c}"></button>`).join('')}
+      <span class="sep"></span>
+      <button id="eUndo">復原</button>
+    </div>
+    <div class="ectrl">
+      <button class="btn gray" id="eCancel">取消</button>
+      <button class="btn" id="eSave">完成（存為新照片）</button>
+    </div>`;
+  document.body.appendChild(o);
+  const cv=o.querySelector('#ecv'), ctx=cv.getContext('2d');
+  let tool='arrow', color=COLORS[0], ops=[], drag=null, base=null;
+  const url=URL.createObjectURL(m.blob);
+  const img=new Image();
+  img.onload=()=>{cv.width=img.naturalWidth;cv.height=img.naturalHeight;base=img;draw();};
+  img.onerror=()=>toast('無法載入照片');
+  img.src=url;
+
+  function draw(extra){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    if(base)ctx.drawImage(base,0,0,cv.width,cv.height);
+    for(const op of ops)paint(ctx,op,cv.width);
+    if(extra)paint(ctx,extra,cv.width);
+  }
+  function pt(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height};}
+  function makeOp(d){return {t:tool,x1:d.x1,y1:d.y1,x2:d.x2,y2:d.y2,c:color};}
+
+  cv.addEventListener('pointerdown',e=>{
+    if(!base)return;
+    const p=pt(e);
+    if(tool==='text'){
+      const txt=prompt('輸入文字（可換行）');
+      if(txt&&txt.trim()){ops.push({t:'text',x:p.x,y:p.y,text:txt.trim(),bg:color});draw();}
+      return;
+    }
+    drag={x1:p.x,y1:p.y,x2:p.x,y2:p.y};
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener('pointermove',e=>{
+    if(!drag)return;
+    const p=pt(e); drag.x2=p.x; drag.y2=p.y;
+    draw(makeOp(drag));
+  });
+  cv.addEventListener('pointerup',()=>{
+    if(!drag)return;
+    const d=drag; drag=null;
+    if(Math.hypot(d.x2-d.x1,d.y2-d.y1)<cv.width*0.01){draw();return;}
+    const op=makeOp(d);
+    if(tool==='dim'){
+      const label=prompt('標註的數字（例如：120 cm）');
+      if(!label||!label.trim()){draw();return;}
+      op.label=label.trim();
+    }
+    ops.push(op); draw();
+  });
+  cv.addEventListener('pointercancel',()=>{drag=null;draw();});
+
+  const toolBtns=o.querySelectorAll('[data-t]');
+  toolBtns.forEach(b=>b.onclick=()=>{tool=b.dataset.t;toolBtns.forEach(x=>x.classList.toggle('on',x===b));});
+  const colorBtns=o.querySelectorAll('[data-c]');
+  colorBtns.forEach(b=>b.onclick=()=>{color=b.dataset.c;colorBtns.forEach(x=>x.classList.toggle('on',x===b));});
+  o.querySelector('[data-t="arrow"]').classList.add('on');
+  colorBtns[0].classList.add('on');
+  o.querySelector('#eUndo').onclick=()=>{ops.pop();draw();};
+
+  const close=()=>{URL.revokeObjectURL(url);o.remove();};
+  o.querySelector('#eCancel').onclick=close;
+  o.querySelector('#eSave').onclick=()=>{
+    if(!base)return;
+    draw();
+    cv.toBlob(async blob=>{
+      if(!blob){toast('儲存失敗');return;}
+      await putMedia({id:uid(),key:keyOf(m.projectId,m.phase),projectId:m.projectId,phase:m.phase,type:'photo',mime:'image/jpeg',blob,created:Date.now()});
+      close();
+      toast('已存為新照片');
+      render();
+    },'image/jpeg',0.92);
+  };
 }
 
 /* ---------- 分享 ---------- */
