@@ -90,9 +90,10 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
   </div>
   <div class="camhome">
     <div class="camtip">選好上方的專案與工程，再按下方按鈕。<br>會開啟 iPhone 系統相機，拍完自動存進這個工程。</div>
+    <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v3 · 2026-12-08</div>
+    <div style="font-size:11px;color:#666">版本 v4 · 2026-12-09</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -391,14 +392,16 @@ document.getElementById('photoIn').onchange=async e=>{
   e.target.value='';
   if(!f||!pendingLoc)return;
   await saveMediaFiles([f],pendingLoc.pid,pendingLoc.phase,false);
-  toast('已存入：'+pendingLoc.phase,1600);
+  toast('已存入：'+pendingLoc.phase,1200);
+  updateCamCount();
 };
 document.getElementById('videoIn').onchange=async e=>{
   const f=e.target.files[0];
   e.target.value='';
   if(!f||!pendingLoc)return;
   await saveMediaFiles([f],pendingLoc.pid,pendingLoc.phase,false);
-  toast('影片已存入：'+pendingLoc.phase,1600);
+  toast('影片已存入：'+pendingLoc.phase,1200);
+  updateCamCount();
 };
 
 /* ---------- 選單：專案與工程 ---------- */
@@ -423,6 +426,16 @@ async function fillPhases(pid,preferPhase){
   const phases=p?p.phases:[];
   sh.innerHTML=phases.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')+'<option value="__new__">＋ 新增工程…</option>';
   sh.value=phases.includes(preferPhase)?preferPhase:(phases[0]||'__new__');
+  updateCamCount();
+}
+/* 拍照畫面顯示目前工程已存幾項 */
+async function updateCamCount(){
+  const el=document.getElementById('camCount');
+  const pid=document.getElementById('selProj').value;
+  const phase=document.getElementById('selPhase').value;
+  if(!pid||pid==='__new__'||!phase||phase==='__new__'){el.textContent='';return;}
+  const n=await countMedia(keyOf(pid,phase));
+  el.textContent=`「${phase}」已存 ${n} 項`;
 }
 document.getElementById('selProj').onchange=async e=>{
   if(e.target.value==='__new__'){
