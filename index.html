@@ -93,7 +93,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v6 · 2026-12-09</div>
+    <div style="font-size:11px;color:#666">版本 v7 · 2026-12-09</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -591,6 +591,12 @@ function paint(ctx,o,W){
     lines.forEach((l,i)=>ctx.fillText(l,o.x+pad,o.y+pad+i*lh));
   } else if(o.t==='rect'){
     ctx.strokeRect(Math.min(o.x1,o.x2),Math.min(o.y1,o.y2),Math.abs(o.x2-o.x1),Math.abs(o.y2-o.y1));
+  } else if(o.t==='free'){
+    if(o.pts.length>1){
+      ctx.beginPath(); ctx.moveTo(o.pts[0][0],o.pts[0][1]);
+      for(let i=1;i<o.pts.length;i++)ctx.lineTo(o.pts[i][0],o.pts[i][1]);
+      ctx.stroke();
+    }
   } else if(o.t==='arrow'||o.t==='dim'){
     ctx.beginPath(); ctx.moveTo(o.x1,o.y1); ctx.lineTo(o.x2,o.y2); ctx.stroke();
     const ang=Math.atan2(o.y2-o.y1,o.x2-o.x1), hl=lw*4+fs*0.25;
@@ -613,6 +619,14 @@ function distSeg(p,o){
 }
 function hitObj(o,p,W){
   const tol=Math.max((o.lw||4)*2,W*0.02);
+  if(o.t==='free'){
+    if(o.pts.length===1)return Math.hypot(p.x-o.pts[0][0],p.y-o.pts[0][1])<=tol;
+    for(let i=1;i<o.pts.length;i++){
+      const a=o.pts[i-1], b=o.pts[i];
+      if(distSeg(p,{x1:a[0],y1:a[1],x2:b[0],y2:b[1]})<=tol)return true;
+    }
+    return false;
+  }
   if(o.t==='text')return p.x>=o.x-tol&&p.x<=o.x+(o._w||0)+tol&&p.y>=o.y-tol&&p.y<=o.y+(o._h||0)+tol;
   if(o.t==='rect'){
     const x0=Math.min(o.x1,o.x2),x1=Math.max(o.x1,o.x2),y0=Math.min(o.y1,o.y2),y1=Math.max(o.y1,o.y2);
@@ -621,6 +635,7 @@ function hitObj(o,p,W){
   return distSeg(p,o)<=tol;
 }
 function handlesOf(o){
+  if(o.t==='free')return [];
   if(o.t==='text')return [{k:'se',x:o.x+(o._w||0),y:o.y+(o._h||0)}];
   if(o.t==='rect'){
     const x0=Math.min(o.x1,o.x2),x1=Math.max(o.x1,o.x2),y0=Math.min(o.y1,o.y2),y1=Math.max(o.y1,o.y2);
@@ -638,6 +653,7 @@ function openEditor(m){
       <button data-t="text">文字</button>
       <button data-t="arrow" class="on">箭頭</button>
       <button data-t="rect">方框</button>
+      <button data-t="free">手繪</button>
       <button data-t="dim">尺寸</button>
       <button data-t="pan">移動畫面</button>
       <button id="eZoomReset">還原大小</button>
@@ -683,6 +699,13 @@ function openEditor(m){
     const W=cv.width, r=Math.max(12,W*0.016);
     ctx.save();
     ctx.strokeStyle='#0a84ff'; ctx.lineWidth=Math.max(3,W*0.004);
+    if(o.t==='free'){
+      const xs=o.pts.map(q=>q[0]), ys=o.pts.map(q=>q[1]);
+      const x0=Math.min(...xs),y0=Math.min(...ys),x1=Math.max(...xs),y1=Math.max(...ys);
+      ctx.setLineDash([r*0.5,r*0.5]);
+      ctx.strokeRect(x0-8,y0-8,x1-x0+16,y1-y0+16);
+      ctx.setLineDash([]);
+    }
     if(o.t==='text'){
       ctx.setLineDash([r*0.5,r*0.5]);
       ctx.strokeRect(o.x-6,o.y-6,(o._w||0)+12,(o._h||0)+12);
@@ -772,7 +795,7 @@ function openEditor(m){
     }
     if(tool){
       drag={mode:'create',before:snap(),
-        o:{id:uid(),t:tool,x1:p.x,y1:p.y,x2:p.x,y2:p.y,c:color,lw:Math.max(4,W*0.006),fs:Math.max(28,W*0.04),dbl:tool==='dim'},
+        o:{id:uid(),t:tool,x1:p.x,y1:p.y,x2:p.x,y2:p.y,c:color,lw:Math.max(4,W*0.006),fs:Math.max(28,W*0.04),dbl:tool==='dim',pts:[[p.x,p.y]]},
         moved:false};
       cv.setPointerCapture(e.pointerId);
     }
@@ -798,13 +821,15 @@ function openEditor(m){
     const p=pt(e), dx=p.x-drag.sx, dy=p.y-drag.sy;
     if(Math.hypot(dx,dy)>3)drag.moved=true;
     if(drag.mode==='create'){
+      if(drag.o.t==='free'){drag.o.pts.push([p.x,p.y]);draw(drag.o,true);return;}
       drag.o.x2=p.x; drag.o.y2=p.y;
       draw(drag.o,true); return;
     }
     const o=selObj(); if(!o)return;
     const o0=drag.o0;
     if(drag.mode==='move'){
-      if(o.t==='text'){o.x=o0.x+dx;o.y=o0.y+dy;}
+      if(o.t==='free'){o.pts=o0.pts.map(q=>[q[0]+dx,q[1]+dy]);}
+      else if(o.t==='text'){o.x=o0.x+dx;o.y=o0.y+dy;}
       else {o.x1=o0.x1+dx;o.y1=o0.y1+dy;o.x2=o0.x2+dx;o.y2=o0.y2+dy;}
     } else if(drag.mode==='handle'){
       if(o.t==='text'){
@@ -836,7 +861,8 @@ function openEditor(m){
     const d=drag; drag=null;
     if(d.mode==='create'){
       const o=d.o;
-      if(Math.hypot(o.x2-o.x1,o.y2-o.y1)<cv.width*0.015){draw();return;}
+      const tooSmall=o.t==='free'?o.pts.length<3:Math.hypot(o.x2-o.x1,o.y2-o.y1)<cv.width*0.015;
+      if(tooSmall){draw();return;}
       if(o.t==='dim'){
         const label=prompt('標註的數字（例如：120 cm）');
         if(!label||!label.trim()){draw();return;}
