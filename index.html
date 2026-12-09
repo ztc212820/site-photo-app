@@ -93,7 +93,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v4 · 2026-12-09</div>
+    <div style="font-size:11px;color:#666">版本 v5 · 2026-12-09</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -264,7 +264,7 @@ async function renderPhase(v){
   const key=keyOf(pid,phase);
   const p=await getProject(pid);
   setTitle(`${p?p.name:''} · ${phase}`);
-  const items=(await getMedia(key)).sort((a,b)=>a.created-b.created);
+  const items=(await getMedia(key)).sort((a,b)=>b.created-a.created);
 
   const act=document.getElementById('act');
   act.hidden=false; act.textContent=selecting?'取消':'選取';
@@ -288,8 +288,8 @@ async function renderPhase(v){
       const sel=selected.has(m.id);
       const u=mkUrl(m.blob);
       const media=m.type==='photo'
-        ? `<img src="${u}" alt="">`
-        : `<video src="${u}" muted playsinline preload="metadata"></video><span class="badge">▶ 影片</span>`;
+        ? `<img src="${u}" alt="" loading="lazy" decoding="async">`
+        : `<video src="${u}" muted playsinline preload="none"></video><span class="badge">▶ 影片</span>`;
       html+=`<div class="cell ${sel?'sel':''}" data-id="${esc(m.id)}">${media}${selecting?`<span class="tick">${sel?'✓':''}</span>`:''}</div>`;
     }
     if(lastDay)html+='</div>';
