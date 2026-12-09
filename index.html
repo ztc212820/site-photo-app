@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="工地紀錄">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
 <title>工地紀錄</title>
 <style>
@@ -37,7 +37,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .seg button{flex:1;border:0;background:none;color:var(--txt);padding:8px;border-radius:7px;font-size:14px}
 .seg button.on{background:#636366;font-weight:600}
 .dhead{padding:12px 4px 6px;font-size:13px;color:var(--sub)}
-.sheet{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;z-index:20}
+.sheet{position:fixed;inset:0;background:#000;color:#fff;display:flex;flex-direction:column;z-index:20;padding-top:env(safe-area-inset-top)}
 .sheet .wrap{position:relative;flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
 .sheet .ctrl{display:flex;justify-content:space-around;align-items:center;padding:14px calc(env(safe-area-inset-bottom) + 14px)}
 .toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:40;max-width:86%;text-align:center}
@@ -93,7 +93,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v7 · 2026-12-09</div>
+    <div style="font-size:11px;color:#666">版本 v8 · 2026-12-09</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
