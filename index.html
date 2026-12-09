@@ -57,7 +57,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 .editor{background:#000}
 .ewrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;overflow:hidden}
 #ecv{max-width:100%;max-height:calc(100vh - 230px);width:auto;height:auto;touch-action:none;background:#111}
-.etools{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:8px 10px;background:#1c1c1e;border-top:1px solid #38383a;white-space:nowrap}
+.etools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:#1c1c1e;border-top:1px solid #38383a}
 .etools button{flex:0 0 auto;border:0;border-radius:8px;background:#2c2c2e;color:#fff;padding:8px 10px;font-size:14px}
 .etools button.on{background:#0a84ff}
 .etools button:disabled{opacity:.35}
@@ -93,7 +93,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v5 · 2026-12-09</div>
+    <div style="font-size:11px;color:#666">版本 v6 · 2026-12-09</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -639,9 +639,11 @@ function openEditor(m){
       <button data-t="arrow" class="on">箭頭</button>
       <button data-t="rect">方框</button>
       <button data-t="dim">尺寸</button>
+      <button data-t="pan">移動畫面</button>
+      <button id="eZoomReset">還原大小</button>
       <span class="sep"></span>
       <button id="eUndo">↶ 上一步</button>
-      <button id="eRedo">↷ 重做</button>
+      <button id="eRedo">↷ 下一步</button>
       <button id="eDel" hidden>🗑 刪除</button>
     </div>
     <div class="etools">
@@ -661,9 +663,14 @@ function openEditor(m){
   const cv=$('ecv'), ctx=cv.getContext('2d');
   const url=URL.createObjectURL(m.blob);
   let objs=[], sel=null, undoStack=[], redoStack=[], tool='arrow', color=COLORS[0], drag=null, base=null;
+  let zoom=1, panX=0, panY=0, pointers=new Map(), pinch=null;
   const selObj=()=>objs.find(x=>x.id===sel)||null;
   const snap=()=>JSON.parse(JSON.stringify(objs));
   const clone=o=>JSON.parse(JSON.stringify(o));
+  /* 整張照片的縮放與平移（兩指捏合放大，或用「移動畫面」工具拖曳） */
+  function applyView(){
+    cv.style.transform=`translate(${panX}px,${panY}px) scale(${zoom})`;
+  }
 
   function draw(extra,noHandles){
     ctx.clearRect(0,0,cv.width,cv.height);
@@ -723,6 +730,18 @@ function openEditor(m){
 
   cv.addEventListener('pointerdown',e=>{
     if(!base)return;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    cv.setPointerCapture(e.pointerId);
+    if(pointers.size>=2){
+      drag=null;
+      const [a,b]=[...pointers.values()];
+      pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:zoom,px0:panX,py0:panY,mx0:(a.x+b.x)/2,my0:(a.y+b.y)/2};
+      return;
+    }
+    if(tool==='pan'){
+      drag={mode:'pan',sx:e.clientX,sy:e.clientY,px0:panX,py0:panY};
+      return;
+    }
     const p=pt(e), W=cv.width, tolH=Math.max(12,W*0.016)*2.2;
     const s=selObj();
     if(s){
@@ -761,7 +780,21 @@ function openEditor(m){
   });
 
   cv.addEventListener('pointermove',e=>{
+    if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinch&&pointers.size>=2){
+      const [a,b]=[...pointers.values()];
+      const d=Math.hypot(a.x-b.x,a.y-b.y)||1;
+      zoom=Math.min(5,Math.max(1,pinch.z0*d/pinch.d0));
+      const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+      panX=pinch.px0+(mx-pinch.mx0); panY=pinch.py0+(my-pinch.my0);
+      if(zoom===1){panX=0;panY=0;}
+      applyView(); return;
+    }
     if(!drag)return;
+    if(drag.mode==='pan'){
+      panX=drag.px0+(e.clientX-drag.sx); panY=drag.py0+(e.clientY-drag.sy);
+      applyView(); return;
+    }
     const p=pt(e), dx=p.x-drag.sx, dy=p.y-drag.sy;
     if(Math.hypot(dx,dy)>3)drag.moved=true;
     if(drag.mode==='create'){
@@ -792,8 +825,14 @@ function openEditor(m){
     draw();
   });
 
-  cv.addEventListener('pointerup',()=>{
-    if(!drag)return;
+  function endPointer(e){
+    pointers.delete(e.pointerId);
+    if(pinch&&pointers.size<2)pinch=null;
+  }
+  cv.addEventListener('pointerup',e=>{
+    endPointer(e);
+    if(pinch||!drag)return;
+    if(drag.mode==='pan'){drag=null;return;}
     const d=drag; drag=null;
     if(d.mode==='create'){
       const o=d.o;
@@ -810,7 +849,7 @@ function openEditor(m){
     if(d.moved)commitHistory(d.before);
     draw();
   });
-  cv.addEventListener('pointercancel',()=>{drag=null;draw();});
+  cv.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);pinch=null;drag=null;draw();});
 
   const toolBtns=root.querySelectorAll('[data-t]');
   toolBtns.forEach(b=>b.onclick=()=>{
@@ -828,6 +867,7 @@ function openEditor(m){
     }
     updateSelBar(); draw();
   });
+  $('eZoomReset').onclick=()=>{zoom=1;panX=0;panY=0;applyView();};
   $('eUndo').onclick=()=>{
     if(!undoStack.length)return;
     redoStack.push(snap());
