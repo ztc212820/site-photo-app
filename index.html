@@ -13,7 +13,7 @@
 :root{--bg:#000;--card:#1c1c1e;--blue:#0a84ff;--red:#ff453a;--line:#38383a;--txt:#f2f2f7;--sub:#8e8e93}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--txt);-webkit-tap-highlight-color:transparent}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:rgba(28,28,30,.95);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 26px) 12px 10px;background:rgba(28,28,30,.95);border-bottom:1px solid var(--line)}
 header h1{flex:1;margin:0;font-size:17px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{border:0;background:none;color:var(--blue);font-size:16px;padding:6px 8px;min-width:56px}
 main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
@@ -95,7 +95,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v12 · 2026-12-30</div>
+    <div style="font-size:11px;color:#666">版本 v13 · 2026-12-30</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -182,7 +182,10 @@ function goBackInApp(){
 }
 document.getElementById('back').onclick=()=>{
   if(selecting){selecting=false;selected=new Set();render();return;}
+  const before=state;
   history.back();
+  /* 若瀏覽歷史沒有觸發（例如剛開啟 App），直接在 App 內返回 */
+  setTimeout(()=>{ if(state===before && state.screen!=='camera') goBackInApp(); },400);
 };
 window.addEventListener('popstate',()=>{
   if(state.screen==='camera')return;
