@@ -95,7 +95,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v13 · 2026-12-30</div>
+    <div style="font-size:11px;color:#666">版本 v14 · 2026-12-30</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -344,7 +344,7 @@ document.getElementById('importIn').onchange=async e=>{
   if(!files.length||state.screen!=='phase')return;
   const {pid,phase}=state;
   const r=await saveMediaFiles(files,pid,phase,true,i=>toast(`匯入中 ${i}/${files.length}，請稍候…`,600000));
-  toast(`已匯入 ${r.added} 項${r.skipped?`，略過 ${r.skipped} 項已匯入過的`:''}`,3000);
+  toast(`已匯入 ${r.added} 項${r.skipped?`，略過 ${r.skipped} 項（這個工程已經有）`:''}`,3000);
   render();
 };
 /* 指紋：檔案大小 + 前 256KB 內容的 SHA-256（不靠檔名與修改時間，因為 iOS 選取時可能會改變這些值） */
@@ -361,12 +361,13 @@ async function fingerprint(f){
 /* 同一張照片只存一次，已存過的會略過 */
 async function saveMediaFiles(files,pid,phase,useFileDate,onProgress){
   let added=0, skipped=0, n=0;
-  const seen=new Set();
+  /* 只和同一個工程內已有的照片比對，其他工程的照片不影響 */
+  const seen=new Set((await getMedia(keyOf(pid,phase))).map(m=>m.fp).filter(Boolean));
   for(const f of files){
     n++;
     if(onProgress)onProgress(n);
     const fp=await fingerprint(f);
-    const exists=seen.has(fp)||(await dbRun('media','readonly',s=>s.index('byFp').count(fp)))>0;
+    const exists=seen.has(fp);
     if(exists){skipped++;continue;}
     seen.add(fp);
     const isVid=(f.type||'').startsWith('video');
