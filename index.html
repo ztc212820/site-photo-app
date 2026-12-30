@@ -95,7 +95,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v11 · 2026-12-30</div>
+    <div style="font-size:11px;color:#666">版本 v12 · 2026-12-30</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -327,7 +327,8 @@ async function renderPhase(v){
     };
     document.getElementById('bShare').onclick=()=>shareSelected(items.filter(m=>selected.has(m.id)));
   } else {
-    bar.innerHTML=`<button class="btn gray" id="bImp">📥 匯入</button><button class="btn" id="bCam">📷 拍照</button>`;
+    bar.innerHTML=`<button class="btn gray" id="bImp">📥 匯入</button><button class="btn gray" id="bExPh">📦 匯出此工程</button><button class="btn" id="bCam">📷 拍照</button>`;
+    document.getElementById('bExPh').onclick=()=>exportPhase(pid,phase);
     document.getElementById('bImp').onclick=()=>document.getElementById('importIn').click();
     document.getElementById('bCam').onclick=()=>go({screen:'camera'});
   }
@@ -610,6 +611,21 @@ async function importZip(file,onProgress){
     added+=r.added; skipped+=r.skipped; n+=g.files.length;
   }
   return {added,skipped,unknown,projects:projMap.size};
+}
+/* 只匯出一個工程（檔案較小，比較不會因記憶體不足跳開） */
+async function exportPhase(pid,phase){
+  const p=await getProject(pid);
+  if(!p)return;
+  const items=(await getMedia(keyOf(pid,phase))).sort((a,b)=>a.created-b.created);
+  if(!items.length){toast('這個工程還沒有照片或影片');return;}
+  toast(`正在打包 ${items.length} 項…`,600000);
+  const entries=items.map((m,i)=>{
+    const ext=m.type==='photo'?'jpg':(m.mime.includes('webm')?'webm':(m.mime.includes('quicktime')?'mov':'mp4'));
+    return {name:`${safeName(p.name)}/${safeName(phase)}/${String(i+1).padStart(3,'0')}_${stampKey(m.created)}.${ext}`,blob:m.blob};
+  });
+  const zip=await buildZip(entries);
+  const file=new File([zip],`${safeName(p.name)}_${safeName(phase)}.zip`,{type:'application/zip'});
+  await saveOrDownload(file);
 }
 async function saveOrDownload(file){
   if(navigator.canShare&&navigator.canShare({files:[file]})){
