@@ -93,7 +93,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v8 · 2026-12-09</div>
+    <div style="font-size:11px;color:#666">版本 v9 · 2026-12-30</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -212,7 +212,7 @@ async function renderProjects(v){
   const act=document.getElementById('act');
   act.hidden=false; act.textContent='+ 新專案';
   act.onclick=async()=>{
-    const name=prompt('專案名稱（例如：○○路住宅）');
+    const name=await askText('專案名稱（例如：○○路住宅）','');
     if(!name||!name.trim())return;
     const p={id:uid(),name:name.trim(),phases:[...DEFAULT_PHASES],created:Date.now()};
     await saveProject(p);
@@ -236,7 +236,7 @@ async function renderProject(v){
   const act=document.getElementById('act');
   act.hidden=false; act.textContent='+ 工程';
   act.onclick=async()=>{
-    const n=prompt('新增工程名稱（例如：電路、天花）');
+    const n=await askText('新增工程名稱（例如：電路、天花）','');
     if(!n||!n.trim())return;
     if(p.phases.includes(n.trim())){toast('已有這個工程');return;}
     p.phases.push(n.trim());
@@ -439,7 +439,7 @@ async function updateCamCount(){
 }
 document.getElementById('selProj').onchange=async e=>{
   if(e.target.value==='__new__'){
-    const name=prompt('專案名稱（例如：○○路住宅）');
+    const name=await askText('專案名稱（例如：○○路住宅）','');
     if(!name||!name.trim()){await fillSelects();return;}
     const p={id:uid(),name:name.trim(),phases:[...DEFAULT_PHASES],created:Date.now()};
     await saveProject(p);
@@ -452,7 +452,7 @@ document.getElementById('selProj').onchange=async e=>{
 document.getElementById('selPhase').onchange=async e=>{
   const pid=document.getElementById('selProj').value;
   if(e.target.value==='__new__'){
-    const name=prompt('新增工程名稱（例如：電路、天花）');
+    const name=await askText('新增工程名稱（例如：電路、天花）','');
     if(!name||!name.trim()){await fillPhases(pid,null);return;}
     const p=await getProject(pid);
     if(p&&!p.phases.includes(name.trim())){p.phases.push(name.trim());await saveProject(p);}
@@ -534,7 +534,7 @@ async function exportProject(pid){
 }
 async function saveOrDownload(file){
   if(navigator.canShare&&navigator.canShare({files:[file]})){
-    try{await navigator.share({files:[file],title:file.name});return;}
+    try{await navigator.share({files:[file]});return;}
     catch(e){if(e.name==='AbortError')return;}
   }
   const u=URL.createObjectURL(file);
@@ -785,13 +785,15 @@ function openEditor(m){
     }
     sel=null; updateSelBar();
     if(tool==='text'){
-      const txt=prompt('輸入文字（可換行）');
+      askText('輸入文字（可換行）','').then(txt=>{
       if(txt&&txt.trim()){
         const before=snap();
         const o={id:uid(),t:'text',x:p.x,y:p.y,text:txt.trim(),c:color,box:true,fs:Math.max(28,W*0.04)};
         objs.push(o); sel=o.id; commitHistory(before); updateSelBar();
       }
-      draw(); return;
+      draw();
+      });
+      return;
     }
     if(tool){
       drag={mode:'create',before:snap(),
@@ -863,13 +865,15 @@ function openEditor(m){
       const o=d.o;
       const tooSmall=o.t==='free'?o.pts.length<3:Math.hypot(o.x2-o.x1,o.y2-o.y1)<cv.width*0.015;
       if(tooSmall){draw();return;}
+      const finish=()=>{objs.push(o); sel=o.id; commitHistory(d.before); updateSelBar(); draw();};
       if(o.t==='dim'){
-        const label=prompt('標註的數字（例如：120 cm）');
-        if(!label||!label.trim()){draw();return;}
-        o.label=label.trim();
+        askText('標註的數字（例如：120 cm）','').then(label=>{
+          if(!label||!label.trim()){draw();return;}
+          o.label=label.trim(); finish();
+        });
+        return;
       }
-      objs.push(o); sel=o.id;
-      commitHistory(d.before); updateSelBar(); draw();
+      finish();
       return;
     }
     if(d.moved)commitHistory(d.before);
@@ -920,15 +924,17 @@ function openEditor(m){
   };
   $('eText').onclick=()=>{
     const s=selObj(); if(!s)return;
-    const txt=prompt('修改文字',s.text);
-    if(txt==null||!txt.trim())return;
-    const before=snap(); s.text=txt.trim(); commitHistory(before); draw();
+    askText('修改文字',s.text).then(txt=>{
+      if(txt==null||!txt.trim())return;
+      const before=snap(); s.text=txt.trim(); commitHistory(before); draw();
+    });
   };
   $('eLabel').onclick=()=>{
     const s=selObj(); if(!s)return;
-    const txt=prompt('修改數字',s.label||'');
-    if(txt==null)return;
-    const before=snap(); s.label=txt.trim(); commitHistory(before); draw();
+    askText('修改數字',s.label||'').then(txt=>{
+      if(txt==null)return;
+      const before=snap(); s.label=txt.trim(); commitHistory(before); draw();
+    });
   };
 
   const close=()=>{URL.revokeObjectURL(url);root.remove();};
@@ -947,6 +953,29 @@ function openEditor(m){
   updateSelBar();
 }
 
+/* 文字輸入框（取代 prompt，中文輸入法可正常選字） */
+function askText(title,initial){
+  return new Promise(res=>{
+    const o=document.createElement('div');
+    o.className='sheet';
+    o.style.cssText='background:rgba(0,0,0,.6);justify-content:center;align-items:center;padding:20px;';
+    o.innerHTML=`<div style="background:#1c1c1e;border-radius:14px;padding:16px;width:100%;max-width:420px">
+      <div style="font-size:16px;font-weight:600;margin-bottom:10px;text-align:center">${esc(title)}</div>
+      <textarea id="aT" rows="3" style="width:100%;font-size:17px;padding:10px;border-radius:10px;border:0;background:#2c2c2e;color:#fff;resize:none;font-family:inherit"></textarea>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="aNo" class="btn gray">取消</button>
+        <button id="aOk" class="btn">確定</button>
+      </div></div>`;
+    document.body.appendChild(o);
+    const ta=o.querySelector('#aT');
+    ta.value=initial||'';
+    const done=v=>{o.remove();res(v);};
+    o.querySelector('#aNo').onclick=()=>done(null);
+    o.querySelector('#aOk').onclick=()=>done(ta.value);
+    setTimeout(()=>ta.focus(),50);
+  });
+}
+
 /* ---------- 分享 ---------- */
 function toFile(m){
   let ext='jpg';
@@ -962,7 +991,7 @@ async function shareFiles(files,title){
     return;
   }
   try{
-    await navigator.share({files,title:title||''});
+    await navigator.share({files});
   }catch(e){
     if(e.name!=='AbortError')toast('分享失敗：'+e.name);
   }
