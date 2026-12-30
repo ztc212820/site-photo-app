@@ -81,6 +81,8 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
 <!-- 系統相機：拍照、錄影 -->
 <input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
 <input id="videoIn" type="file" accept="video/*" capture="environment" hidden>
+<!-- 匯入本 App 匯出的 ZIP -->
+<input id="zipIn" type="file" accept=".zip,application/zip" hidden>
 
 <div id="camScreen" class="sheet" hidden>
   <div class="ctop">
@@ -93,7 +95,7 @@ main{padding:12px 12px calc(env(safe-area-inset-bottom) + 96px)}
     <div id="camCount" style="color:#f2f2f7;font-size:18px;font-weight:600;min-height:24px"></div>
     <button id="btnPhoto" class="bigbtn">📷 拍照</button>
     <button id="btnVideo" class="bigbtn gray">🎬 錄影</button>
-    <div style="font-size:11px;color:#666">版本 v9 · 2026-12-30</div>
+    <div style="font-size:11px;color:#666">版本 v10 · 2026-12-30</div>
   </div>
   <div class="ctrl">
     <button id="camGal" class="gbtn">相簿</button>
@@ -218,8 +220,12 @@ async function renderProjects(v){
     await saveProject(p);
     go({screen:'project',id:p.id});
   };
+  const bar=document.getElementById('bar');
+  bar.hidden=false;
+  bar.innerHTML=`<button class="btn" id="bZip">📥 匯入 ZIP（還原匯出的專案）</button>`;
+  document.getElementById('bZip').onclick=()=>document.getElementById('zipIn').click();
   const list=await getProjects();
-  if(!list.length){v.innerHTML='<div class="empty">還沒有專案。<br>按右上角「+ 新專案」開始。</div>';return;}
+  if(!list.length){v.innerHTML='<div class="empty">還沒有專案。<br>按右上角「+ 新專案」開始，<br>或用下方「匯入 ZIP」還原之前匯出的專案。</div>';return;}
   let html='<div class="list">';
   for(const p of list){
     html+=`<div class="row" data-id="${esc(p.id)}">${esc(p.name)}<span class="sub">${p.phases.length} 個工程</span><span style="color:#c7c7cc">›</span></div>`;
@@ -531,6 +537,69 @@ async function exportProject(pid){
   const zip=await buildZip(entries);
   const file=new File([zip],`${safeName(p.name)}.zip`,{type:'application/zip'});
   await saveOrDownload(file);
+}
+/* ---------- 匯入 ZIP（還原本 App 匯出的檔案：專案／工程／檔案） ---------- */
+async function readZip(file){
+  const buf=new Uint8Array(await file.arrayBuffer());
+  const dv=new DataView(buf.buffer);
+  const dec=new TextDecoder('utf-8');
+  const out=[];
+  let p=0;
+  while(p+30<=buf.length && dv.getUint32(p,true)===0x04034b50){
+    const method=dv.getUint16(p+8,true);
+    const csize=dv.getUint32(p+18,true);
+    const nlen=dv.getUint16(p+26,true), xlen=dv.getUint16(p+28,true);
+    const name=dec.decode(buf.subarray(p+30,p+30+nlen));
+    const dataStart=p+30+nlen+xlen;
+    if(method!==0)throw new Error('這個 ZIP 是壓縮格式，請用本 App 匯出的檔案');
+    if(!name.endsWith('/'))out.push({name,blob:new Blob([buf.subarray(dataStart,dataStart+csize)])});
+    p=dataStart+csize;
+  }
+  return out;
+}
+async function importZip(file,onProgress){
+  const entries=await readZip(file);
+  const re=/^([^/]+)\/([^/]+)\/\d{3}_(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})\.(\w+)$/;
+  const items=[];
+  let unknown=0;
+  for(const e of entries){
+    const m=e.name.match(re);
+    if(!m){unknown++;continue;}
+    const [,pname,ph,Y,Mo,D,h,mi,s,ext]=m;
+    const e2=ext.toLowerCase();
+    const mime=['mp4','m4v'].includes(e2)?'video/mp4':e2==='mov'?'video/quicktime':e2==='webm'?'video/webm':'image/jpeg';
+    const created=new Date(+Y,+Mo-1,+D,+h,+mi,+s).getTime();
+    items.push({pname,ph,file:new File([e.blob],e.name.split('/').pop(),{type:mime,lastModified:created})});
+  }
+  if(!items.length)throw new Error('找不到可還原的檔案，請確認是本 App 匯出的 ZIP');
+  // 1. 建立或更新專案與工程
+  const all=await getProjects();
+  const projMap=new Map();
+  for(const it of items){
+    if(!projMap.has(it.pname)){
+      let p=all.find(x=>x.name===it.pname);
+      if(!p)p={id:uid(),name:it.pname,phases:[],created:Date.now()};
+      projMap.set(it.pname,p);
+    }
+    const p=projMap.get(it.pname);
+    if(!p.phases.includes(it.ph))p.phases.push(it.ph);
+  }
+  for(const p of projMap.values())await saveProject(p);
+  // 2. 依工程存入照片（同一張會略過）
+  const groups=new Map();
+  for(const it of items){
+    const k=projMap.get(it.pname).id+'\u0001'+it.ph;
+    if(!groups.has(k))groups.set(k,{pid:projMap.get(it.pname).id,ph:it.ph,files:[]});
+    groups.get(k).files.push(it.file);
+  }
+  let added=0, skipped=0, n=0;
+  for(const g of groups.values()){
+    const r=await saveMediaFiles(g.files,g.pid,g.ph,true,i=>{
+      if(onProgress)onProgress(n+i,items.length);
+    });
+    added+=r.added; skipped+=r.skipped; n+=g.files.length;
+  }
+  return {added,skipped,unknown,projects:projMap.size};
 }
 async function saveOrDownload(file){
   if(navigator.canShare&&navigator.canShare({files:[file]})){
@@ -952,6 +1021,20 @@ function openEditor(m){
   };
   updateSelBar();
 }
+
+document.getElementById('zipIn').onchange=async e=>{
+  const f=e.target.files[0];
+  e.target.value='';
+  if(!f)return;
+  toast('正在匯入，請稍候…',600000);
+  try{
+    const r=await importZip(f,(i,total)=>toast(`匯入中 ${i}/${total}，請稍候…`,600000));
+    toast(`已匯入 ${r.projects} 個專案：新增 ${r.added} 項${r.skipped?`，略過 ${r.skipped} 項已存在的`:''}${r.unknown?`，無法辨識 ${r.unknown} 項`:''}`,5000);
+    render();
+  }catch(err){
+    toast('匯入失敗：'+err.message,5000);
+  }
+};
 
 /* 文字輸入框（取代 prompt，中文輸入法可正常選字） */
 function askText(title,initial){
